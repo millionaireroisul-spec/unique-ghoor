@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unique Ghoor — সাভারে কেক অর্ডার ও হোম ডেলিভারি</title>
+<meta name="description" content="Unique Ghoor — জন্মদিনের কেক, চকলেট ও ভ্যানিলা কেক, কেক স্লাইস আর কেক বানানোর কোর্স। সাভারে হোম ডেলিভারি, ক্যাশ অন ডেলিভারি।">
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div class="announce" id="announce">সাভারে হোম ডেলিভারি</div>
+<header>
+  <div class="wrap header-in">
+    <a class="logo" href="/" aria-label="Unique Ghoor"><img src="/logo.png" alt="Ghoor logo"></a>
+    <div class="brand">Unique Ghoor<small>কেক অর্ডার • সাভার</small></div>
+    <div class="header-actions">
+      <a class="icon-btn" id="callBtn" href="tel:01796114166">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.13.96.36 1.9.7 2.8a2 2 0 0 1-.45 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.25a2 2 0 0 1 2.1-.45c.9.34 1.84.57 2.8.7A2 2 0 0 1 22 16.9z"/></svg>
+        <span class="lbl" id="callLbl">01796114166</span></a>
+      <a class="icon-btn wa" id="waBtn" href="https://wa.me/8801796114166" target="_blank" rel="noopener">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.2 14.2c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.4-.7-2.9-1.2-4.7-4.1-4.9-4.3-.1-.2-1.1-1.5-1.1-2.9s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.4 0 .6l-.4.6-.4.5c-.1.1-.3.3-.1.6.2.3.8 1.4 1.8 2.2 1.2 1.1 2.3 1.5 2.6 1.6.3.1.5.1.7-.1l1-1.2c.2-.3.4-.2.7-.1l2.1 1c.3.2.5.3.6.4 0 .1 0 .7-.2 1.2z"/></svg>
+        <span class="lbl">WhatsApp</span></a>
+      <button class="icon-btn cart" id="cartBtn" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="21" r="1.6"/><circle cx="19" cy="21" r="1.6"/><path d="M2.5 3h2l2.6 12.5a2 2 0 0 0 2 1.5h8.7a2 2 0 0 0 2-1.6L21.5 7H6"/></svg>
+        <span class="lbl">কার্ট</span><span class="cart-count" id="cartCount">0</span></button>
+    </div>
+  </div>
+</header>
+
+<section class="hero">
+  <div class="wrap">
+    <h1>মজার কেক, সাভারে<br>হোম ডেলিভারি</h1>
+    <p>জন্মদিনের কাস্টম কেক, চকলেট ও ভ্যানিলা কেক, কেক স্লাইস — পছন্দের সাইজ আর ফ্লেভারে অর্ডার করুন। ক্যাশ অন ডেলিভারি। কাস্টম কেকের অর্ডার অন্তত ১ দিন আগে দিন।</p>
+    <div class="hero-cta">
+      <a class="btn btn-orange" href="#shop">কেক অর্ডার করুন</a>
+      <a class="btn btn-white" id="heroWa" href="https://wa.me/8801796114166" target="_blank" rel="noopener">WhatsApp-এ অর্ডার</a>
+    </div>
+    <div class="social-row">
+      <span class="lbl">আমাদের পেজ:</span>
+      <a class="social-btn" href="https://www.facebook.com/p/Unique-Ghoor-61597128201892/" target="_blank" rel="noopener">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M13.5 21v-7h2.4l.4-3h-2.8V9.1c0-.9.3-1.5 1.6-1.5h1.3V4.9c-.3 0-1.1-.1-2-.1-2 0-3.4 1.2-3.4 3.5V11H8.5v3H11v7h2.5z"/></svg>Facebook</a>
+      <a class="social-btn" href="https://www.tiktok.com/@unique.ghoor" target="_blank" rel="noopener">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M16.6 3c.4 2.2 1.8 3.6 4 3.9v3c-1.6 0-3-.5-4-1.3v6.6a5.9 5.9 0 1 1-5.9-5.9c.3 0 .7 0 1 .1v3.1a2.8 2.8 0 1 0 1.9 2.7V3h3z"/></svg>TikTok</a>
+      <a class="social-btn" href="https://www.instagram.com/uniqueghoor" target="_blank" rel="noopener">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.2" cy="6.8" r="1" fill="currentColor" stroke="none"/></svg>Instagram</a>
+    </div>
+  </div>
+</section>
+
+<main class="wrap">
+  <div class="closed-notice" id="closedNotice" hidden>দোকান এখন বন্ধ আছে। অর্ডার করতে কল করুন: <span id="closedPhone"></span></div>
+
+  <section class="section" id="shop">
+    <h2>আমাদের কেক</h2>
+    <p class="sub">সাইজ অনুযায়ী দাম — হাফ পাউন্ড, ১ পাউন্ড, ২ পাউন্ড যেটা লাগবে বেছে নিন।</p>
+    <div class="toolbar">
+      <div class="chips" id="chips"></div>
+      <div class="search"><input id="search" type="search" placeholder="কেক খুঁজুন… যেমন: চকলেট"></div>
+    </div>
+    <div class="grid" id="grid"><div class="empty">লোড হচ্ছে…</div></div>
+  </section>
+
+  <div class="course-band">
+    <div>
+      <h3>কেক বানানোর কোর্স</h3>
+      <p>নিজে কেক বানানো শিখতে চান? সরাসরি হাতে-কলমে স্পঞ্জ, ক্রিম আর ডেকোরেশন শেখানো হয়। বিস্তারিত জানতে কল বা WhatsApp করুন।</p>
+    </div>
+    <a class="btn btn-green" id="courseWa" href="https://wa.me/8801796114166?text=%E0%A6%86%E0%A6%B8%E0%A6%B8%E0%A6%BE%E0%A6%B2%E0%A6%BE%E0%A6%AE%E0%A7%81%20%E0%A6%86%E0%A6%B2%E0%A6%BE%E0%A6%87%E0%A6%95%E0%A7%81%E0%A6%AE%2C%20%E0%A6%95%E0%A7%87%E0%A6%95%20%E0%A6%95%E0%A7%8B%E0%A6%B0%E0%A7%8D%E0%A6%B8%20%E0%A6%B8%E0%A6%AE%E0%A7%8D%E0%A6%AA%E0%A6%B0%E0%A7%8D%E0%A6%95%E0%A7%87%20%E0%A6%9C%E0%A6%BE%E0%A6%A8%E0%A6%A4%E0%A7%87%20%E0%A6%9A%E0%A6%BE%E0%A6%87" target="_blank" rel="noopener">কোর্সের তথ্য নিন</a>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="cols">
+      <div>
+        <h4>Unique Ghoor</h4>
+        <p>সাভারে কেক অর্ডার ও হোম ডেলিভারি। জন্মদিনের কাস্টম কেক, স্লাইস কেক আর কেক বানানোর কোর্স।</p>
+      </div>
+      <div>
+        <h4>যোগাযোগ</h4>
+        <p>কল / WhatsApp: <a id="footPhone" href="tel:01796114166">01796114166</a><br>
+        ডেলিভারি এলাকা: <span id="footAreas">সাভার ও আশেপাশের এলাকা</span></p>
+      </div>
+      <div>
+        <h4>আমাদের পেজ</h4>
+        <a class="social-btn" href="https://www.facebook.com/p/Unique-Ghoor-61597128201892/" target="_blank" rel="noopener">Facebook</a>
+        <a class="social-btn" href="https://www.tiktok.com/@unique.ghoor" target="_blank" rel="noopener">TikTok</a>
+        <a class="social-btn" href="https://www.instagram.com/uniqueghoor" target="_blank" rel="noopener">Instagram</a>
+      </div>
+    </div>
+    <div class="copy">© Unique Ghoor</div>
+  </div>
+</footer>
+
+<div class="overlay" id="overlay"></div>
+
+<div class="modal" id="productModal" role="dialog" aria-modal="true">
+  <div class="modal-box" id="productBox"></div>
+</div>
+
+<aside class="drawer" id="cartDrawer" aria-label="কার্ট">
+  <div class="drawer-head"><h3>আপনার কার্ট</h3><button class="x" id="closeCart" type="button" aria-label="বন্ধ করুন">✕</button></div>
+  <div class="drawer-body" id="cartBody"></div>
+  <div class="drawer-foot" id="cartFoot"></div>
+</aside>
+
+<div class="toast" id="toast"></div>
+<script src="/app.js"></script>
+</body>
+</html>

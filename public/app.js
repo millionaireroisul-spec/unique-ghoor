@@ -600,7 +600,7 @@ function cartThumb(i) {
   if (p && p.thumb && p.thumb.type === 'image') return p.thumb.src;
   return '/seed/birthday.svg';
 }
-let relatedCache = [];
+let relatedCache = [], relatedTimer = null;
 async function loadRelated() {
   try {
     const ids = [...new Set(cart.map(i => i.productId))].join(',');
@@ -614,7 +614,7 @@ function renderRelated() {
   if (!wrap) return;
   const inCart = new Set(cart.map(i => i.productId));
   const list = relatedCache.filter(p => !inCart.has(p.id));
-  if (!list.length) { wrap.innerHTML = ''; return; }
+  if (!list.length) { clearInterval(relatedTimer); wrap.innerHTML = ''; return; }
   wrap.innerHTML = `<div class="related-head"><h4>You May Also Like</h4>
     <div class="slide-nav">
       <button type="button" id="relPrev" aria-label="আগের"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
@@ -635,6 +635,27 @@ function renderRelated() {
   $('#relPrev').onclick = () => row.scrollBy({ left: -step(), behavior: reducedMotion ? 'auto' : 'smooth' });
   $('#relNext').onclick = () => row.scrollBy({ left: step(), behavior: reducedMotion ? 'auto' : 'smooth' });
   dragScroll(row);
+  // auto-slide: one cake after another, pause while the customer touches/hovers
+  clearInterval(relatedTimer);
+  if (!reducedMotion && list.length > 1) {
+    let paused = false;
+    const pause = () => { paused = true; };
+    const resume = () => { paused = false; };
+    row.addEventListener('pointerdown', pause);
+    row.addEventListener('pointerup', resume);
+    row.addEventListener('pointercancel', resume);
+    row.addEventListener('mouseenter', pause);
+    row.addEventListener('mouseleave', resume);
+    row.addEventListener('focusin', pause);
+    row.addEventListener('focusout', resume);
+    relatedTimer = setInterval(() => {
+      if (paused || document.hidden || !row.isConnected || !row.offsetParent) return;
+      const max = row.scrollWidth - row.clientWidth;
+      if (max <= 4) return;
+      if (row.scrollLeft >= max - 8) row.scrollTo({ left: 0, behavior: 'smooth' });
+      else row.scrollBy({ left: step(), behavior: 'smooth' });
+    }, 2800);
+  }
   wrap.querySelectorAll('[data-open]').forEach(b => b.onclick = () => { closeCart(); openProduct(b.dataset.open); });
   wrap.querySelectorAll('[data-related-add]').forEach(b => b.onclick = () => {
     const p = relatedCache.find(x => x.id === b.dataset.relatedAdd) || products.find(x => x.id === b.dataset.relatedAdd);

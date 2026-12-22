@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600">
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbf6ea"/><stop offset="1" stop-color="#f4e8cf"/></linearGradient>
+<linearGradient id="coat" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fffdf6"/><stop offset="1" stop-color="#f6ead2"/></linearGradient>
+<linearGradient id="milk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7d98b"/><stop offset="1" stop-color="#eeb84f"/></linearGradient>
+</defs>
+<rect width="800" height="600" fill="url(#bg)"/>
+<path d="M215 520 V285 a185 185 0 0 1 370 0 V520 Z" fill="#ecd9ae" opacity=".5"/>
+<ellipse cx="400" cy="492" rx="262" ry="30" fill="#b8860b" opacity=".13"/>
+<rect x="392" y="478" width="16" height="34" rx="6" fill="#c9a27a"/>
+<ellipse cx="400" cy="478" rx="258" ry="26" fill="#fffaf0"/>
+<ellipse cx="400" cy="470" rx="258" ry="26" fill="#ffffff"/>
+<!-- cake body -->
+<path d="M218 470 V338 a18 18 0 0 1 18-18 h328 a18 18 0 0 1 18 18 v132 Z" fill="url(#coat)"/>
+<!-- saffron milk drip -->
+<path d="M218 352 q30 34 60 4 q26 44 56 8 q30 30 58 2 q28 42 56 6 q30 30 58 2 q28 40 54 6 q12 12 22 4 v-46 a18 18 0 0 0-18-18 H236 a18 18 0 0 0-18 18 Z" fill="url(#milk)" opacity=".92"/>
+<ellipse cx="400" cy="322" rx="182" ry="28" fill="#fffdf6"/>
+<ellipse cx="400" cy="318" rx="164" ry="23" fill="url(#milk)" opacity=".55"/>
+<!-- rosmalai balls -->
+<g>
+<circle cx="308" cy="310" r="24" fill="#fff8ea" stroke="#ecd9ae" stroke-width="2"/>
+<circle cx="400" cy="298" r="27" fill="#fffaf0" stroke="#ecd9ae" stroke-width="2"/>
+<circle cx="492" cy="310" r="24" fill="#fff8ea" stroke="#ecd9ae" stroke-width="2"/>
+</g>
+<!-- pistachio + saffron -->
+<g fill="#5d7d3a">
+<ellipse cx="308" cy="304" rx="7" ry="4" transform="rotate(-24 308 304)"/>
+<ellipse cx="400" cy="291" rx="8" ry="4.5" transform="rotate(18 400 291)"/>
+<ellipse cx="492" cy="304" rx="7" ry="4" transform="rotate(-14 492 304)"/>
+<ellipse cx="352" cy="322" rx="6" ry="3.5" transform="rotate(30 352 322)"/>
+<ellipse cx="450" cy="322" rx="6" ry="3.5" transform="rotate(-30 450 322)"/>
+</g>
+<g stroke="#d97706" stroke-width="3" stroke-linecap="round">
+<path d="M296 316 q8 5 16 1"/><path d="M388 306 q9 5 18 1"/><path d="M480 316 q8 5 16 1"/>
+</g>
+<!-- almond flakes -->
+<g fill="#e8cf9f">
+<ellipse cx="262" cy="330" rx="10" ry="4" transform="rotate(-28 262 330)"/>
+<ellipse cx="538" cy="330" rx="10" ry="4" transform="rotate(28 538 330)"/>
+<ellipse cx="400" cy="330" rx="10" ry="4"/>
+</g>
+</svg>

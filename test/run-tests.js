@@ -69,8 +69,8 @@ async function req(method, p, body, cookie) {
     ok(order5.every((v, i) => v >= 0 && (i === 0 || v > order5[i - 1])) &&
        home5.includes('Featured Categories') && home5.includes('Top Selling Products') &&
        home5.includes('id="catCarousel"') && home5.includes('id="catPrev"') && home5.includes('id="catNext"') &&
-       home5.includes('skeleton-card') && home5.includes('batch7'),
-       'home order banner -> featured categories -> top selling -> shop, skeleton, cache batch7');
+       home5.includes('skeleton-card') && home5.includes('batch8'),
+       'home order banner -> featured categories -> top selling -> shop, skeleton, cache batch8');
     const appJs7 = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
     ok(appJs7.includes('relatedTimer = setInterval') && appJs7.includes('2800') &&
        appJs7.includes("row.addEventListener('pointerdown', pause)"),
@@ -364,6 +364,106 @@ async function req(method, p, body, cookie) {
     r = await req('GET', '/styles.css?v=20261222batch6');
     ok(String(r.headers.get('cache-control') || '').includes('immutable'),
        'versioned static asset immutable cache header');
+
+
+    // ---- batch8: recorded-video course sales ----
+    r = await req('GET', '/api/course');
+    ok(r.status === 200 && r.data.price === 3500 && r.data.active === true &&
+       r.data.bkashNumber === '01796114166' && r.data.lessons.length >= 4 &&
+       !JSON.stringify(r.data).includes('videoUrl'),
+       'public course API: default 3500, bKash number, no lesson video URLs');
+    r = await req('GET', '/course');
+    const courseHtml = String(r.data);
+    ok(r.status === 200 && courseHtml.includes('রেকর্ডেড ভিডিও কোর্স') && courseHtml.includes('৳3500') &&
+       courseHtml.includes('"@type":"Course"') && courseHtml.includes('rel="canonical" href="https://uniqueghoor.onrender.com/course"') &&
+       courseHtml.includes('id="enrollForm"') && courseHtml.includes('01796114166') && courseHtml.includes('TrxID') &&
+       courseHtml.includes('লক করা'), 'course page: SEO/Course schema, price, bKash+TrxID enroll form, locked lessons');
+    r = await req('GET', '/sitemap.xml');
+    ok(String(r.data).includes('https://uniqueghoor.onrender.com/course'), 'sitemap includes /course');
+    r = await req('GET', '/');
+    ok(String(r.data).includes('href="/course"'), 'homepage links to /course');
+    // admin edits course: locked + free lesson videos
+    r = await req('PUT', '/api/admin/course', {
+      title: 'কেক বানানোর রেকর্ডেড ভিডিও কোর্স', subtitle: 'ঘরে বসে শিখুন', description: 'ভিডিও কোর্স বিবরণ',
+      image: '/seed/course.svg', previewVideoUrl: 'https://www.youtube.com/watch?v=preview1234',
+      price: 3500, comparePrice: 5000, active: true, learn: ['স্পঞ্জ', 'ক্রিম'],
+      lessons: [
+        { id: 'l-free', title: 'পরিচিতি', description: '', videoUrl: 'https://www.youtube.com/watch?v=freevideo123', freePreview: true },
+        { id: 'l-locked', title: 'স্পঞ্জ মাস্টারক্লাস', description: '', videoUrl: 'https://www.youtube.com/watch?v=secretvideo1', freePreview: false }
+      ] }, cookie);
+    ok(r.status === 200 && r.data.course.price === 3500 && r.data.course.lessons.length === 2, 'admin course edit saves');
+    r = await req('GET', '/api/course');
+    ok(r.data.comparePrice === 5000 && JSON.stringify(r.data).includes('freevideo123') &&
+       !JSON.stringify(r.data).includes('secretvideo1'),
+       'public API exposes free-preview video only, locked URL hidden');
+    r = await req('GET', '/course');
+    ok(String(r.data).includes('freevideo123') && !String(r.data).includes('secretvideo1') &&
+       String(r.data).includes('Save ৳1500'), 'course page hides locked video, shows offer saving');
+    r = await req('PUT', '/api/admin/course', { title: 'x', price: 0, lessons: [] }, cookie);
+    ok(r.status === 400, 'invalid course price rejected');
+    // enroll -> pending
+    r = await req('POST', '/api/course/enroll', { name: 'টেস্ট স্টুডেন্ট', mobile: '01812345678',
+      password: 'student-pass-1', bkashFrom: '01812345678', trxId: 'TESTTRX001' });
+    ok(r.status === 201 && r.data.status === 'pending' && /approve/.test(r.data.message),
+       'enroll creates pending enrollment with approve message');
+    const studentCookie = (r.headers.get('set-cookie') || '').split(';')[0];
+    ok(studentCookie.startsWith('ug_student='), 'student session cookie set on enroll');
+    r = await req('POST', '/api/course/enroll', { name: 'আরেকজন', mobile: '01912345678',
+      password: 'student-pass-2', bkashFrom: '01912345678', trxId: 'TESTTRX001' });
+    ok(r.status === 400, 'duplicate TrxID rejected');
+    r = await req('POST', '/api/course/enroll', { name: 'টেস্ট স্টুডেন্ট', mobile: '01812345678',
+      password: 'student-pass-1', bkashFrom: '01812345678', trxId: 'TESTTRX002' });
+    ok(r.status === 400, 'same mobile pending re-enroll rejected');
+    r = await req('POST', '/api/course/enroll', { name: 'খারাপ', mobile: '12345',
+      password: 'student-pass-3', bkashFrom: '01812345678', trxId: 'TESTTRX003' });
+    ok(r.status === 400, 'invalid student mobile rejected');
+    // pending student: login works, locked lessons hidden
+    r = await req('POST', '/api/course/login', { mobile: '01812345678', password: 'wrong-pass' });
+    ok(r.status === 401, 'student wrong password fails');
+    r = await req('POST', '/api/course/login', { mobile: '01812345678', password: 'student-pass-1' });
+    ok(r.status === 200 && r.data.status === 'pending' &&
+       !JSON.stringify(r.data).includes('secretvideo1'), 'pending student login, locked lessons hidden');
+    const stuCookie2 = (r.headers.get('set-cookie') || '').split(';')[0];
+    r = await req('GET', '/course/my', null, stuCookie2);
+    ok(r.status === 200 && String(r.data).includes('পেমেন্ট চেক হচ্ছে') &&
+       !String(r.data).includes('secretvideo1') && String(r.data).includes('noindex'),
+       'pending /course/my shows pending message, no locked video, noindex');
+    // admin sees enrollment, approves -> unlocked
+    r = await req('GET', '/api/admin/enrollments?q=01812345678', null, cookie);
+    ok(r.status === 200 && r.data.length === 1 && r.data[0].trxId === 'TESTTRX001' &&
+       r.data[0].amount === 3500 && !('passwordHash' in r.data[0]),
+       'admin enrollments list/search, TrxID+amount, no password hash');
+    const enrId = r.data[0].id;
+    r = await req('GET', '/api/admin/course', null, cookie);
+    ok(r.status === 200 && r.data.course.lessons[1].videoUrl.includes('secretvideo1'),
+       'admin course view includes lesson video URLs');
+    r = await req('PUT', '/api/admin/enrollments/' + enrId, { status: 'approved' }, cookie);
+    ok(r.status === 200 && r.data.status === 'approved', 'admin approves enrollment');
+    r = await req('GET', '/api/course/me', null, stuCookie2);
+    ok(r.status === 200 && r.data.status === 'approved' &&
+       JSON.stringify(r.data).includes('secretvideo1'), 'approved student gets locked lesson videos');
+    r = await req('GET', '/course/my', null, stuCookie2);
+    ok(String(r.data).includes('সব ভিডিও চালু আছে') && String(r.data).includes('secretvideo1'),
+       'approved /course/my shows video player lessons');
+    // revoke locks again, reject message path
+    r = await req('PUT', '/api/admin/enrollments/' + enrId, { status: 'revoked' }, cookie);
+    ok(r.status === 200 && r.data.status === 'revoked', 'admin revokes access');
+    r = await req('GET', '/api/course/me', null, stuCookie2);
+    ok(r.data.status === 'revoked' && !JSON.stringify(r.data).includes('secretvideo1'),
+       'revoked student locked out of lesson videos');
+    r = await req('GET', '/course/my', null, stuCookie2);
+    ok(String(r.data).includes('access এখন বন্ধ'), 'revoked /course/my message');
+    await req('PUT', '/api/admin/enrollments/' + enrId, { status: 'rejected' }, cookie);
+    r = await req('GET', '/course/my', null, stuCookie2);
+    ok(String(r.data).includes('approve হয়নি'), 'rejected /course/my message');
+    r = await req('GET', '/course/login');
+    ok(r.status === 200 && String(r.data).includes('স্টুডেন্ট login') && String(r.data).includes('noindex'),
+       'student login page loads, noindex');
+    r = await req('GET', '/api/course/me');
+    ok(r.status === 401, 'course/me without login 401');
+    r = await req('POST', '/api/chat', { message: 'কেক কোর্স সম্পর্কে জানতে চাই' });
+    ok(r.status === 200 && r.data.reply.includes('3500') && r.data.reply.includes('/course'),
+       'chat answers course price + /course link');
 
     // ---- batch2: related products + chat ----
     r = await req('GET', '/api/related?ids=chocolate-cake');

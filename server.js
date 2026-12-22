@@ -23,8 +23,9 @@ const DEFAULT_SETTINGS = {
   deliveryAreas: 'সাভার ও আশেপাশের এলাকা',
   // store
   shopName: 'Unique Ghoor', address: 'সাভার, ঢাকা', adminEmail: '',
+  parentOrg: 'Roisul Group Of Industry', parentOrgLine: 'Unique Ghoor — Roisul Group Of Industry-এর একটি প্রতিষ্ঠান',
   // theme
-  heroHeadline: 'কেকটা হোক ঠিক মনের মতো।',
+  heroHeadline: 'সাভারে কেক অর্ডার — কেকটা হোক ঠিক মনের মতো।',
   heroSubtext: 'জন্মদিনের কাস্টম কেক, চকলেট, ভ্যানিলা আর স্লাইস কেক — পছন্দের সাইজ আর ফ্লেভারে অর্ডার করুন। সাভারে হোম ডেলিভারি, টাকা ডেলিভারির সময়।',
   primaryColor: '#14532d', accentColor: '#e86a17',
   showTopSelling: true, showOffers: true,
@@ -33,7 +34,8 @@ const DEFAULT_SETTINGS = {
   // payment
   codEnabled: true, bkashEnabled: false, bkashNumber: '', bkashInstructions: '',
   // seo + tracking (public IDs only; token stays server-side)
-  seoTitle: '', seoDescription: '',
+  seoTitle: 'Unique Ghoor | সাভারে কেক অর্ডার — Birthday Cake Home Delivery in Savar',
+  seoDescription: 'Unique Ghoor সাভারের কেকের দোকান — জন্মদিনের কাস্টম কেক, চকলেট, ভ্যানিলা, রেড ভেলভেট, রসমালাই ও স্লাইস কেক। হাফ পাউন্ড ৳200, ১ পাউন্ড ৳400, ২ পাউন্ড ৳800। সাভারে হোম ডেলিভারি, ক্যাশ অন ডেলিভারি। Roisul Group Of Industry-এর প্রতিষ্ঠান।',
   fbPixelId: '', ga4Id: '', gtmId: '', tiktokPixelId: '',
   metaCapiToken: '', metaTestEventCode: '',
   // identity / fonts / buttons (customiser)
@@ -77,17 +79,17 @@ function seedProducts() {
     { ...base, id: 'vanilla-cake', seedKey: 'vanilla-cake', name: 'ভ্যানিলা কেক', category: 'ভ্যানিলা', featured: true,
       description: 'নরম স্পঞ্জ আর হালকা হুইপড ক্রিমের ক্লাসিক ভ্যানিলা কেক। জন্মদিন বা যেকোনো আয়োজনের জন্য।',
       flavours: ['ভ্যানিলা'],
-      sizes: [{ label: 'হাফ পাউন্ড', price: 300, regularPrice: null }, { label: '১ পাউন্ড', price: 500, regularPrice: null }, { label: '২ পাউন্ড', price: 950, regularPrice: null }],
+      sizes: [{ label: 'হাফ পাউন্ড', price: 200, regularPrice: null }, { label: '১ পাউন্ড', price: 400, regularPrice: null }, { label: '২ পাউন্ড', price: 800, regularPrice: null }],
       media: [{ type: 'image', src: '/seed/vanilla.svg' }] },
     { ...base, id: 'chocolate-cake', seedKey: 'chocolate-cake', name: 'চকলেট কেক', category: 'চকলেট', featured: true,
       description: 'রিচ চকলেট স্পঞ্জ, চকলেট ক্রিম আর গানাশ — চকলেট প্রেমীদের জন্য সেরা পছন্দ।',
       flavours: ['চকলেট'],
-      sizes: [{ label: 'হাফ পাউন্ড', price: 450, regularPrice: null }, { label: '১ পাউন্ড', price: 800, regularPrice: null }, { label: '২ পাউন্ড', price: 1500, regularPrice: null }],
+      sizes: [{ label: 'হাফ পাউন্ড', price: 200, regularPrice: null }, { label: '১ পাউন্ড', price: 400, regularPrice: null }, { label: '২ পাউন্ড', price: 800, regularPrice: null }],
       media: [{ type: 'image', src: '/seed/chocolate.svg' }] },
     { ...base, id: 'birthday-custom-cake', seedKey: 'birthday-custom-cake', name: 'জন্মদিনের কাস্টম কেক', category: 'জন্মদিনের কেক', featured: true,
       description: 'আপনার পছন্দের ডিজাইন, রং আর ফ্লেভারে বানানো জন্মদিনের কেক। কেকের উপর নাম/শুভেচ্ছা লিখে দেওয়া হবে। অর্ডার অন্তত ১ দিন আগে দিন।',
       flavours: ['ভ্যানিলা', 'চকলেট', 'স্ট্রবেরি'],
-      sizes: [{ label: '১ পাউন্ড', price: 700, regularPrice: null }, { label: '২ পাউন্ড', price: 1300, regularPrice: null }, { label: '৩ পাউন্ড', price: 1900, regularPrice: null }],
+      sizes: [{ label: 'হাফ পাউন্ড', price: 200, regularPrice: null }, { label: '১ পাউন্ড', price: 400, regularPrice: null }, { label: '২ পাউন্ড', price: 800, regularPrice: null }],
       media: [{ type: 'image', src: '/seed/birthday.svg' }] },
     { ...base, id: 'cake-slice', seedKey: 'cake-slice', name: 'কেক স্লাইস', category: 'স্লাইস কেক',
       description: 'একজনের জন্য মজার কেকের স্লাইস — দোকানে বসে খান বা বাসায় নিয়ে যান।',
@@ -97,14 +99,14 @@ function seedProducts() {
     { ...base, id: 'red-velvet-cake', seedKey: 'red-velvet-cake', name: 'রেড ভেলভেট কেক', category: 'রেড ভেলভেট', featured: true,
       description: 'মখমলের মতো নরম লাল স্পঞ্জ আর ক্রিম চিজ ফ্রস্টিং — দেখতে যেমন সুন্দর, খেতেও তেমন মজা।',
       flavours: ['রেড ভেলভেট'],
-      sizes: [{ label: 'হাফ পাউন্ড', price: 500, regularPrice: null }, { label: '1 পাউন্ড', price: 900, regularPrice: null }, { label: '2 পাউন্ড', price: 1700, regularPrice: null }],
+      sizes: [{ label: 'হাফ পাউন্ড', price: 200, regularPrice: null }, { label: '১ পাউন্ড', price: 400, regularPrice: null }, { label: '২ পাউন্ড', price: 800, regularPrice: null }],
       media: [{ type: 'image', src: '/seed/red-velvet.svg' }] },
     { ...base, id: 'rosmalai-cake', seedKey: 'rosmalai-cake', name: 'রসমালাই কেক', category: 'রসমালাই', featured: true,
       description: 'রসমালাইয়ের মালাই ক্রিম, জাফরান আর পেস্তা দিয়ে বানানো স্পেশাল কেক — মিষ্টি প্রেমীদের জন্য।',
       flavours: ['রসমালাই'],
-      sizes: [{ label: 'হাফ পাউন্ড', price: 550, regularPrice: null }, { label: '1 পাউন্ড', price: 1000, regularPrice: null }, { label: '2 পাউন্ড', price: 1900, regularPrice: null }],
+      sizes: [{ label: 'হাফ পাউন্ড', price: 200, regularPrice: null }, { label: '১ পাউন্ড', price: 400, regularPrice: null }, { label: '২ পাউন্ড', price: 800, regularPrice: null }],
       media: [{ type: 'image', src: '/seed/rosmalai.svg' }] },
-    { ...base, id: 'cake-course', seedKey: 'cake-course', name: 'কেক বানানোর কোর্স', category: 'কেক কোর্স',
+    { ...base, available: false, id: 'cake-course', seedKey: 'cake-course', name: 'কেক বানানোর কোর্স', category: 'কেক কোর্স',
       description: 'সরাসরি হাতে-কলমে কেক বানানো শিখুন — স্পঞ্জ, ক্রিম, ডেকোরেশন সবকিছু। বিস্তারিত জানতে কল বা WhatsApp করুন।',
       flavours: [],
       sizes: [{ label: 'কোর্স', price: 0, regularPrice: null }],
@@ -756,7 +758,7 @@ async function handleApi(req, res, url) {
         const boolField = (k) => { if (body[k] != null) s[k] = !!body[k]; };
         numField('deliveryCharge'); numField('freeDeliveryMin');
         ['phone','whatsapp','announcement','deliveryAreas','shopName','address','adminEmail',
-         'heroHeadline','heroSubtext','featuredCategoriesTitle','topSellingTitle','bkashNumber','bkashInstructions','seoTitle','seoDescription','linkTreeTitle','linkTreeTagline',
+         'parentOrg','parentOrgLine','heroHeadline','heroSubtext','featuredCategoriesTitle','topSellingTitle','bkashNumber','bkashInstructions','seoTitle','seoDescription','linkTreeTitle','linkTreeTagline',
          'metaTestEventCode'].forEach(k => strField(k, k === 'heroSubtext' || k === 'bkashInstructions' ? 1000 : 300));
         ['shopOpen','showTopSelling','showOffers','showCourse','showReviews','showBlog',
          'codEnabled','bkashEnabled','chatEnabled'].forEach(boolField);
@@ -977,62 +979,163 @@ function productStartPrice(p) {
   const ps = (p.sizes || []).map(x => x.price).filter(x => x > 0);
   return ps.length ? Math.min(...ps) : 0;
 }
+const SEO_CACHE = '20261222batch6';
+const DEFAULT_SEO_TITLE = 'Unique Ghoor | সাভারে কেক অর্ডার — Birthday Cake Home Delivery in Savar';
+const DEFAULT_SEO_DESC = 'Unique Ghoor সাভারের কেকের দোকান — জন্মদিনের কাস্টম কেক, চকলেট, ভ্যানিলা, রেড ভেলভেট, রসমালাই ও স্লাইস কেক। হাফ পাউন্ড ৳200, ১ পাউন্ড ৳400, ২ পাউন্ড ৳800। সাভারে হোম ডেলিভারি, ক্যাশ অন ডেলিভারি। Roisul Group Of Industry-এর প্রতিষ্ঠান।';
+function intlPhone(v) {
+  let d = String(v || '').replace(/\D/g, '');
+  if (d.startsWith('0')) d = '880' + d.slice(1);
+  return d ? '+' + d : '';
+}
+function waLink(v, text) {
+  const d = intlPhone(v).replace('+', '');
+  return 'https://wa.me/' + d + (text ? '?text=' + encodeURIComponent(text) : '');
+}
+function absUrl(base, src) {
+  if (!src) return base + '/logo.png';
+  if (/^https:\/\//.test(src)) return src;
+  if (src.startsWith('/')) return base + src;
+  return base + '/logo.png'; // data: images are not shareable URLs
+}
+function productImage(p) {
+  const m = (p.media || []).find(x => x.type === 'image');
+  return m ? m.src : '';
+}
+function productUrl(base, p) { return base + '/product/' + encodeURIComponent(p.id); }
+function blogUrl(base, b) { return base + '/blog/' + encodeURIComponent(b.id); }
+function parentOrgSchema(st) {
+  return { '@type': 'Organization', name: st.parentOrg || 'Roisul Group Of Industry',
+    founder: { '@type': 'Person', name: 'Roisul Islam' } };
+}
+function bakerySchema(req) {
+  const st = state.settings, base = siteBase(req);
+  const img = absUrl(base, st.logoUrl);
+  const sameAs = [st.facebookUrl, st.tiktokUrl, st.instagramUrl].filter(u => /^https:\/\//.test(u || ''));
+  return { '@type': 'Bakery', '@id': base + '/#bakery',
+    name: st.shopName || 'Unique Ghoor', url: base + '/', logo: img, image: img,
+    description: st.seoDescription || DEFAULT_SEO_DESC,
+    telephone: intlPhone(st.phone), priceRange: '৳80-৳800', currenciesAccepted: 'BDT',
+    paymentAccepted: st.codEnabled === false ? 'bKash' : 'Cash on Delivery',
+    address: { '@type': 'PostalAddress', addressLocality: 'Savar', addressRegion: 'Dhaka', addressCountry: 'BD' },
+    areaServed: [{ '@type': 'City', name: 'Savar' }, { '@type': 'City', name: 'Dhaka' }],
+    contactPoint: { '@type': 'ContactPoint', telephone: intlPhone(st.phone),
+      contactType: 'sales', areaServed: 'BD', availableLanguage: ['bn', 'en'] },
+    parentOrganization: parentOrgSchema(st), sameAs };
+}
+function productSchema(req, x) {
+  const st = state.settings, base = siteBase(req);
+  const prices = (x.sizes || []).map(z => z.price).filter(v => v > 0);
+  const offers = prices.length > 1
+    ? { '@type': 'AggregateOffer', url: productUrl(base, x), priceCurrency: 'BDT',
+        lowPrice: Math.min(...prices), highPrice: Math.max(...prices), offerCount: prices.length,
+        availability: 'https://schema.org/InStock' }
+    : { '@type': 'Offer', url: productUrl(base, x), priceCurrency: 'BDT',
+        price: prices[0] || 0, availability: 'https://schema.org/InStock' };
+  return { '@type': 'Product', '@id': productUrl(base, x) + '#product', name: x.name,
+    description: clean(x.description, 500), category: x.category || 'Cake',
+    image: absUrl(base, productImage(x)), sku: x.id,
+    brand: { '@type': 'Brand', name: st.shopName || 'Unique Ghoor' }, offers };
+}
+function faqItems() {
+  const st = state.settings;
+  return [
+    { q: 'Unique Ghoor কোথায় ডেলিভারি দেয়?',
+      a: (st.deliveryAreas || 'সাভার ও আশেপাশের এলাকা') + ' — বাসায় হোম ডেলিভারি দেওয়া হয়।' },
+    { q: 'কেকের দাম কত?',
+      a: 'সব পাউন্ড কেকের দাম একই: হাফ পাউন্ড ৳200, ১ পাউন্ড ৳400, ২ পাউন্ড ৳800। কেক স্লাইস ৳80।' },
+    { q: 'কাস্টম জন্মদিনের কেক কত আগে অর্ডার করতে হবে?',
+      a: 'কাস্টম কেকের অর্ডার অন্তত ১ দিন আগে দিন, তাহলে পছন্দের ডিজাইন আর কেকের উপর লেখা ঠিকমতো করা যায়।' },
+    { q: 'টাকা কীভাবে দিতে হবে?',
+      a: 'ক্যাশ অন ডেলিভারি — কেক হাতে পেয়ে টাকা দিন।' },
+    { q: 'কীভাবে অর্ডার করবো?',
+      a: 'ওয়েবসাইট থেকে অর্ডার করুন, অথবা কল করুন ' + (st.phone || '01796114166') +
+         ', WhatsApp করুন ' + (st.whatsapp || '01313849857') + '।' }
+  ];
+}
 function seoHeadHtml(req) {
   const st = state.settings, base = siteBase(req);
-  const title = st.seoTitle || ((st.shopName || 'Unique Ghoor') + ' — সাভারে কেক অর্ডার ও হোম ডেলিভারি');
-  const desc = st.seoDescription ||
-    'জন্মদিনের কেক, চকলেট, ভ্যানিলা, রেড ভেলভেট, রসমালাই ও স্লাইস কেক। সাভারে হোম ডেলিভারি, ক্যাশ অন ডেলিভারি।';
-  const img = st.logoUrl && /^https:\/\//.test(st.logoUrl) ? st.logoUrl : base + '/logo.png';
-  const sameAs = [st.facebookUrl, st.tiktokUrl, st.instagramUrl].filter(u => /^https:\/\//.test(u || ''));
-  const bakery = { '@context': 'https://schema.org', '@type': 'Bakery',
-    name: st.shopName || 'Unique Ghoor', url: base + '/', image: img,
-    telephone: st.phone || '', priceRange: '৳80-৳1900',
-    address: { '@type': 'PostalAddress', addressLocality: 'Savar', addressRegion: 'Dhaka', addressCountry: 'BD',
-      streetAddress: st.address || 'সাভার, ঢাকা' },
-    areaServed: st.deliveryAreas || 'সাভার', sameAs };
-  const products = state.products.filter(x => x.available && productStartPrice(x) > 0).map(x => ({
-    '@context': 'https://schema.org', '@type': 'Product', name: x.name,
-    description: clean(x.description, 300), category: x.category || '',
-    brand: { '@type': 'Brand', name: st.shopName || 'Unique Ghoor' },
-    offers: { '@type': 'Offer', url: base + '/#product=' + encodeURIComponent(x.id),
-      priceCurrency: 'BDT', price: productStartPrice(x),
-      availability: 'https://schema.org/InStock' } }));
-  const ld = JSON.stringify([bakery, ...products]).replace(/</g, '\\u003c');
-  return `<link rel="canonical" href="${base}/">
-<meta name="description" content="${escHtml(desc)}">
+  const shop = st.shopName || 'Unique Ghoor';
+  const title = st.seoTitle || DEFAULT_SEO_TITLE;
+  const desc = st.seoDescription || DEFAULT_SEO_DESC;
+  const img = absUrl(base, st.logoUrl);
+  const graph = [
+    bakerySchema(req),
+    { '@type': 'WebSite', '@id': base + '/#website', url: base + '/', name: shop,
+      inLanguage: 'bn-BD', publisher: { '@id': base + '/#bakery' },
+      potentialAction: { '@type': 'SearchAction',
+        target: { '@type': 'EntryPoint', urlTemplate: base + '/?q={search_term_string}' },
+        'query-input': 'required name=search_term_string' } },
+    { '@type': 'WebPage', '@id': base + '/#webpage', url: base + '/', name: title,
+      description: desc, inLanguage: 'bn-BD', isPartOf: { '@id': base + '/#website' },
+      about: { '@id': base + '/#bakery' } },
+    { '@type': 'BreadcrumbList', itemListElement: [
+      { '@type': 'ListItem', position: 1, name: shop, item: base + '/' } ] },
+    { '@type': 'FAQPage', mainEntity: faqItems().map(f => ({ '@type': 'Question', name: f.q,
+      acceptedAnswer: { '@type': 'Answer', text: f.a } })) },
+    ...state.products.filter(x => x.available && productStartPrice(x) > 0)
+      .map(x => productSchema(req, x))
+  ];
+  const ld = JSON.stringify({ '@context': 'https://schema.org', '@graph': graph }).replace(/</g, '\\u003c');
+  return `<meta name="description" content="${escHtml(desc)}">
+<meta name="keywords" content="Unique Ghoor, সাভারে কেক, cake shop Savar, birthday cake Savar, জন্মদিনের কেক, chocolate cake, চকলেট কেক, vanilla cake, red velvet cake, rosmalai cake, cake home delivery Savar, কেক হোম ডেলিভারি, Roisul Group Of Industry">
+<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1">
+<meta name="theme-color" content="${escHtml(st.primaryColor || '#14532d')}">
+<meta name="geo.placename" content="Savar, Dhaka, Bangladesh">
+<meta name="geo.region" content="BD">
+<link rel="canonical" href="${base}/">
+<link rel="alternate" hreflang="bn-BD" href="${base}/">
+<link rel="alternate" hreflang="x-default" href="${base}/">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="bn_BD">
+<meta property="og:site_name" content="${escHtml(shop + ' — ' + (st.parentOrg || 'Roisul Group Of Industry'))}">
 <meta property="og:title" content="${escHtml(title)}">
 <meta property="og:description" content="${escHtml(desc)}">
 <meta property="og:url" content="${base}/">
 <meta property="og:image" content="${escHtml(img)}">
+<meta property="og:image:alt" content="${escHtml(shop + ' logo — সাভারে কেক অর্ডার')}">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="${escHtml(title)}">
 <meta name="twitter:description" content="${escHtml(desc)}">
+<meta name="twitter:image" content="${escHtml(img)}">
+<meta name="twitter:image:alt" content="${escHtml(shop + ' logo')}">
 <script type="application/ld+json">${ld}</script>`;
 }
-function seoProductsHtml() {
+function seoProductsHtml(req) {
+  const base = siteBase(req);
   const items = state.products.filter(x => x.available).map(x => {
     const price = productStartPrice(x);
     const sizes = (x.sizes || []).filter(z => z.price > 0)
       .map(z => escHtml(z.label) + ' ৳' + z.price).join(', ');
-    return `<li><a href="#product=${encodeURIComponent(x.id)}">${escHtml(x.name)}</a>` +
+    return `<li><a href="/product/${encodeURIComponent(x.id)}">${escHtml(x.name)}</a>` +
       (price ? ` — ৳${price} থেকে` : '') + (sizes ? ` (${sizes})` : '') +
       (x.description ? `। ${escHtml(clean(x.description, 160))}` : '') + '</li>';
   }).join('\n        ');
-  return items ? `<h3>আমাদের কেক ও দাম</h3>\n      <ul>\n        ${items}\n      </ul>` : '';
+  const posts = state.blogs.filter(b => b.status === 'published')
+    .map(b => `<li><a href="/blog/${encodeURIComponent(b.id)}">${escHtml(b.title)}</a></li>`).join('\n        ');
+  return (items ? `<h3>আমাদের কেক ও দাম</h3>\n      <ul>\n        ${items}\n      </ul>` : '') +
+    (posts ? `\n      <h3>কেক নিয়ে লেখা</h3>\n      <ul>\n        ${posts}\n      </ul>` : '');
 }
 function serveRobots(req, res) {
   res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' });
-  res.end('User-agent: *\nAllow: /\nDisallow: /admin\n\nSitemap: ' + siteBase(req) + '/sitemap.xml\n');
+  res.end('User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\n\nSitemap: ' + siteBase(req) + '/sitemap.xml\n');
 }
 function serveSitemap(req, res) {
   const base = siteBase(req);
-  const urls = [{ loc: base + '/', pri: '1.0' }, { loc: base + '/link-tree', pri: '0.9' }, { loc: base + '/#shop', pri: '0.9' }];
+  const today = new Date().toISOString().slice(0, 10);
+  const urls = [
+    { loc: base + '/', pri: '1.0', freq: 'daily', mod: today },
+    { loc: base + '/link-tree', pri: '0.9', freq: 'weekly', mod: today }
+  ];
   for (const x of state.products.filter(y => y.available))
-    urls.push({ loc: base + '/#product=' + encodeURIComponent(x.id), pri: '0.8' });
+    urls.push({ loc: productUrl(base, x), pri: '0.9', freq: 'weekly',
+      mod: String(x.updatedAt || today).slice(0, 10) });
   for (const b of state.blogs.filter(y => y.status === 'published'))
-    urls.push({ loc: base + '/#blog=' + encodeURIComponent(b.id), pri: '0.6' });
+    urls.push({ loc: blogUrl(base, b), pri: '0.6', freq: 'monthly',
+      mod: String(b.updatedAt || b.createdAt || today).slice(0, 10) });
   const xml = '<?xml version="1.0" encoding="UTF-8"?>\n' +
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
-    urls.map(u => `  <url><loc>${escHtml(u.loc)}</loc><priority>${u.pri}</priority></url>`).join('\n') +
+    urls.map(u => `  <url><loc>${escHtml(u.loc)}</loc><lastmod>${u.mod}</lastmod>` +
+      `<changefreq>${u.freq}</changefreq><priority>${u.pri}</priority></url>`).join('\n') +
     '\n</urlset>\n';
   res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600' });
   res.end(xml);
@@ -1040,13 +1143,167 @@ function serveSitemap(req, res) {
 function serveIndex(req, res) {
   let html = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
   const st = state.settings;
-  if (st.seoTitle) html = html.replace(/<title>[^<]*<\/title>/, '<title>' + escHtml(st.seoTitle) + '</title>');
+  const title = st.seoTitle || DEFAULT_SEO_TITLE;
+  html = html.replace(/<title>[^<]*<\/title>/, '<title>' + escHtml(title) + '</title>');
   html = html.replace('<!--SEO-INJECT-->', seoHeadHtml(req));
-  html = html.replace('<!--SEO-PRODUCTS-->', seoProductsHtml());
+  html = html.replace('<!--SEO-PRODUCTS-->', seoProductsHtml(req));
+  html = html.replace('<!--SEO-FAQ-->', faqItems().map(f =>
+    `<details class="faq-item"><summary>${escHtml(f.q)}</summary><p>${escHtml(f.a)}</p></details>`).join('\n      '));
+  html = html.split('<!--PARENT-ORG-->').join(escHtml(st.parentOrgLine ||
+    'Unique Ghoor — Roisul Group Of Industry-এর একটি প্রতিষ্ঠান'));
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
   res.end(html);
 }
 
+// ---------- indexable product + blog pages (server-rendered for Google) ----------
+function seoPageShell(req, o) {
+  const st = state.settings, base = siteBase(req);
+  const shop = st.shopName || 'Unique Ghoor';
+  const ld = JSON.stringify({ '@context': 'https://schema.org', '@graph': o.graph }).replace(/</g, '\\u003c');
+  return `<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escHtml(o.title)}</title>
+<meta name="description" content="${escHtml(o.desc)}">
+<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1">
+<meta name="theme-color" content="${escHtml(st.primaryColor || '#14532d')}">
+<meta name="geo.placename" content="Savar, Dhaka, Bangladesh">
+<link rel="canonical" href="${escHtml(o.canonical)}">
+<meta property="og:type" content="${escHtml(o.ogType || 'website')}">
+<meta property="og:locale" content="bn_BD">
+<meta property="og:site_name" content="${escHtml(shop + ' — ' + (st.parentOrg || 'Roisul Group Of Industry'))}">
+<meta property="og:title" content="${escHtml(o.title)}">
+<meta property="og:description" content="${escHtml(o.desc)}">
+<meta property="og:url" content="${escHtml(o.canonical)}">
+<meta property="og:image" content="${escHtml(o.image)}">
+<meta property="og:image:alt" content="${escHtml(o.imageAlt)}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="${escHtml(o.title)}">
+<meta name="twitter:description" content="${escHtml(o.desc)}">
+<meta name="twitter:image" content="${escHtml(o.image)}">
+<link rel="icon" href="${escHtml(st.faviconUrl || '/logo.png')}">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css?v=${SEO_CACHE}">
+<script type="application/ld+json">${ld}</script>
+</head>
+<body>
+<header class="seo-head"><div class="wrap seo-head-in">
+  <a class="logo" href="/" aria-label="${escHtml(shop)}"><img src="${escHtml(st.logoUrl || '/logo.png')}" alt="${escHtml(shop)} logo"></a>
+  <a class="brand" href="/">${escHtml(shop)}<small>কেক অর্ডার · সাভার</small></a>
+  <nav class="seo-head-links"><a href="/#shop">সব কেক</a><a href="/link-tree">Link Tree</a><a href="tel:${escHtml(st.phone || '')}">কল করুন</a></nav>
+</div></header>
+<main class="wrap seo-page">
+${o.body}
+</main>
+<footer><div class="wrap">
+  <div class="foot-top">
+    <div class="foot-brand"><img src="${escHtml(st.logoUrl || '/logo.png')}" alt="${escHtml(shop)} logo">
+      <p>সাভারে কেক অর্ডার ও হোম ডেলিভারি।</p>
+      <p class="parent-org">${escHtml(st.parentOrgLine || 'Unique Ghoor — Roisul Group Of Industry-এর একটি প্রতিষ্ঠান')}</p></div>
+    <div><h4>যোগাযোগ</h4>
+      <p>কল<br><a href="tel:${escHtml(st.phone || '')}">${escHtml(st.phone || '')}</a><br>WhatsApp<br><a href="${escHtml(waLink(st.whatsapp || st.phone))}" target="_blank" rel="noopener">${escHtml(st.whatsapp || '')}</a></p>
+      <p>ডেলিভারি এলাকা<br>${escHtml(st.deliveryAreas || 'সাভার ও আশেপাশের এলাকা')}</p></div>
+    <div><h4>আমাদের কেক</h4><div class="foot-social">
+      ${state.products.filter(x => x.available).map(x =>
+        `<a class="social-btn" href="/product/${encodeURIComponent(x.id)}">${escHtml(x.name)}</a>`).join('\n      ')}
+      <a class="social-btn" href="/link-tree">Link Tree</a>
+    </div></div>
+  </div>
+  <div class="copy">© ${escHtml(shop)} · সাভার</div>
+</div></footer>
+</body>
+</html>`;
+}
+function serveProductPage(req, res, id) {
+  const st = state.settings, base = siteBase(req);
+  const p = state.products.find(x => x.id === id && x.available);
+  if (!p) {
+    res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' });
+    return res.end('<!DOCTYPE html><html lang="bn"><head><meta charset="utf-8"><title>কেক পাওয়া যায়নি | Unique Ghoor</title><meta name="robots" content="noindex"></head><body><p>এই কেকটি এখন পাওয়া যাচ্ছে না। <a href="/#shop">সব কেক দেখুন</a></p></body></html>');
+  }
+  const shop = st.shopName || 'Unique Ghoor';
+  const canonical = productUrl(base, p);
+  const price = productStartPrice(p);
+  const sizes = (p.sizes || []).filter(z => z.price > 0);
+  const sizeText = sizes.map(z => z.label + ' ৳' + z.price).join(', ');
+  const title = p.name + (price ? ' ৳' + price + ' থেকে' : '') + ' | সাভারে কেক অর্ডার — ' + shop;
+  const desc = clean((p.description || p.name) + ' ' + sizeText +
+    '। সাভারে হোম ডেলিভারি, ক্যাশ অন ডেলিভারি। অর্ডার: কল ' + (st.phone || '') +
+    ', WhatsApp ' + (st.whatsapp || '') + '। ' + shop + ', ' +
+    (st.parentOrg || 'Roisul Group Of Industry') + '-এর প্রতিষ্ঠান।', 320);
+  const img = absUrl(base, productImage(p));
+  const graph = [bakerySchema(req), productSchema(req, p),
+    { '@type': 'BreadcrumbList', itemListElement: [
+      { '@type': 'ListItem', position: 1, name: shop, item: base + '/' },
+      { '@type': 'ListItem', position: 2, name: 'সব কেক', item: base + '/#shop' },
+      { '@type': 'ListItem', position: 3, name: p.name, item: canonical } ] }];
+  const media = (p.media || []).filter(m => m.type === 'image');
+  const gallery = (media.length ? media : [{ src: '/seed/birthday.svg' }]).map((m, i) =>
+    `<img src="${escHtml(m.src.startsWith('data:') ? '/seed/birthday.svg' : m.src)}" alt="${escHtml(p.name + ' — ' + shop + ', সাভার')}"${i ? ' loading="lazy"' : ''}>`).join('\n      ');
+  const others = state.products.filter(x => x.available && x.id !== p.id);
+  const body = `<nav class="seo-crumb" aria-label="breadcrumb"><a href="/">হোম</a> › <a href="/#shop">সব কেক</a> › <span>${escHtml(p.name)}</span></nav>
+  <article class="seo-product">
+    <div class="seo-gallery">${gallery}</div>
+    <div class="seo-info">
+      <p class="eyebrow">${escHtml(p.category || 'কেক')} · সাভার</p>
+      <h1>${escHtml(p.name)}</h1>
+      <p class="seo-price">${price ? '৳' + price + ' থেকে' : 'দাম জানতে কল করুন'}</p>
+      <p>${escHtml(p.description || '')}</p>
+      ${sizes.length ? `<h2>সাইজ ও দাম</h2><ul class="seo-sizes">${sizes.map(z =>
+        `<li><span>${escHtml(z.label)}</span><b>৳${z.price}</b>${z.regularPrice && z.regularPrice > z.price ? `<s>৳${z.regularPrice}</s>` : ''}</li>`).join('')}</ul>` : ''}
+      ${(p.flavours || []).length ? `<p>ফ্লেভার: ${escHtml(p.flavours.join(', '))}</p>` : ''}
+      <p>সাভারে হোম ডেলিভারি, ক্যাশ অন ডেলিভারি। কাস্টম কেকের অর্ডার অন্তত ১ দিন আগে দিন।</p>
+      <div class="seo-cta">
+        <a class="btn btn-dark" href="/#product=${encodeURIComponent(p.id)}">অর্ডার করুন</a>
+        <a class="btn btn-green" href="${escHtml(waLink(st.whatsapp || st.phone, 'আসসালামু আলাইকুম, ' + p.name + ' অর্ডার করতে চাই'))}" target="_blank" rel="noopener">WhatsApp-এ অর্ডার</a>
+        <a class="btn btn-outline" href="tel:${escHtml(st.phone || '')}">কল করুন ${escHtml(st.phone || '')}</a>
+      </div>
+    </div>
+  </article>
+  ${others.length ? `<section class="seo-others"><h2>আরো কেক</h2><ul>${others.map(x =>
+    `<li><a href="/product/${encodeURIComponent(x.id)}">${escHtml(x.name)}</a> — ৳${productStartPrice(x)} থেকে</li>`).join('')}</ul></section>` : ''}`;
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+  res.end(seoPageShell(req, { title, desc, canonical, image: img,
+    imageAlt: p.name + ' — ' + shop + ', সাভার', ogType: 'product', graph, body }));
+}
+function serveBlogPage(req, res, id) {
+  const st = state.settings, base = siteBase(req);
+  const b = state.blogs.find(x => x.id === id && x.status === 'published');
+  if (!b) {
+    res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' });
+    return res.end('<!DOCTYPE html><html lang="bn"><head><meta charset="utf-8"><title>লেখা পাওয়া যায়নি | Unique Ghoor</title><meta name="robots" content="noindex"></head><body><p>এই লেখাটি পাওয়া যাচ্ছে না। <a href="/">হোমে ফিরুন</a></p></body></html>');
+  }
+  const shop = st.shopName || 'Unique Ghoor';
+  const canonical = blogUrl(base, b);
+  const title = b.title + ' | ' + shop + ' — সাভারে কেক';
+  const desc = clean(b.body || b.title, 300);
+  const img = absUrl(base, b.cover);
+  const graph = [bakerySchema(req),
+    { '@type': 'BlogPosting', headline: b.title, description: desc, image: img,
+      url: canonical, inLanguage: 'bn-BD',
+      datePublished: b.createdAt || undefined, dateModified: b.updatedAt || b.createdAt || undefined,
+      author: { '@type': 'Organization', name: shop },
+      publisher: { '@id': base + '/#bakery' } },
+    { '@type': 'BreadcrumbList', itemListElement: [
+      { '@type': 'ListItem', position: 1, name: shop, item: base + '/' },
+      { '@type': 'ListItem', position: 2, name: b.title, item: canonical } ] }];
+  const paras = String(b.body || '').split(/\n+/).filter(Boolean)
+    .map(t => `<p>${escHtml(t)}</p>`).join('\n      ');
+  const body = `<nav class="seo-crumb" aria-label="breadcrumb"><a href="/">হোম</a> › <span>${escHtml(b.title)}</span></nav>
+  <article class="seo-blog">
+    <h1>${escHtml(b.title)}</h1>
+    ${b.cover && !b.cover.startsWith('data:') ? `<img class="seo-blog-cover" src="${escHtml(b.cover)}" alt="${escHtml(b.title)}">` : ''}
+    ${paras}
+    <p><a class="btn btn-dark" href="/#shop">কেক অর্ডার করুন</a></p>
+  </article>`;
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+  res.end(seoPageShell(req, { title, desc, canonical, image: img,
+    imageAlt: b.title, ogType: 'article', graph, body }));
+}
 
 // ---------- Link Tree page (separate page, logo + all links) ----------
 const LT_ICONS = {
@@ -1077,7 +1334,7 @@ function serveLinkTree(req, res) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escHtml(title)}</title>
-<meta name="description" content="${escHtml(shop + ' — ' + tagline)}">
+<meta name="description" content="${escHtml(shop + ' — ' + tagline + '। ' + (st.parentOrgLine || 'Unique Ghoor — Roisul Group Of Industry-এর একটি প্রতিষ্ঠান'))}">
 <meta name="robots" content="index,follow">
 <link rel="canonical" href="${base}/link-tree">
 <meta property="og:type" content="website">
@@ -1087,11 +1344,14 @@ function serveLinkTree(req, res) {
 <meta property="og:url" content="${base}/link-tree">
 <meta property="og:image" content="${escHtml(/^https:\/\//.test(logo) ? logo : base + '/logo.png')}">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="${escHtml(title)}">
+<meta name="twitter:description" content="${escHtml(tagline)}">
+<meta name="theme-color" content="${escHtml(st.primaryColor || '#14532d')}">
 <link rel="icon" href="${escHtml(favicon)}">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/styles.css?v=20261222batch5">
+<link rel="stylesheet" href="/styles.css?v=20261222batch6">
 <style>body{font-family:"${font}","Hind Siliguri",system-ui,-apple-system,"Segoe UI","Noto Sans Bengali",sans-serif;font-size:${Math.min(20, Math.max(15, Number(st.baseFontSize) || 17))}px}</style>
 </head>
 <body>
@@ -1100,6 +1360,7 @@ function serveLinkTree(req, res) {
     <a href="/" aria-label="${escHtml(shop)} ওয়েবসাইট"><img class="lt-logo" src="${escHtml(logo)}" alt="${escHtml(shop)} logo"></a>
     <h1>${escHtml(shop)} — সব লিংক এক জায়গায়</h1>
     <p class="lt-tagline">${escHtml(tagline)}</p>
+    <p class="lt-parent">${escHtml(st.parentOrgLine || 'Unique Ghoor — Roisul Group Of Industry-এর একটি প্রতিষ্ঠান')}</p>
     <div class="linktree-card">
       ${btn('lt-web', web, LT_ICONS.web, 'Website-এ কেক অর্ডার করুন', 'সব কেক, দাম ও অর্ডার এখানেই', false)}
       ${btn('lt-fb', st.facebookUrl, LT_ICONS.fb, 'Facebook পেজ', 'ছবি, অফার ও আপডেট', true)}
@@ -1131,6 +1392,8 @@ function serveStatic(req, res, url) {
   if (p === '/links') { res.writeHead(301, { Location: '/link-tree' }); return res.end(); }
   if (p === '/link-tree' || p === '/link-tree/') return serveLinkTree(req, res);
   if (p === '/sitemap.xml') return serveSitemap(req, res);
+  if (p.startsWith('/product/')) return serveProductPage(req, res, decodeURIComponent(p.slice(9).replace(/\/$/, '')));
+  if (p.startsWith('/blog/')) return serveBlogPage(req, res, decodeURIComponent(p.slice(6).replace(/\/$/, '')));
   if (p === '/' || p === '/index.html') return serveIndex(req, res);
   if (p === '/admin') p = '/admin.html';
   const file = path.normalize(path.join(PUBLIC_DIR, p));
@@ -1139,8 +1402,11 @@ function serveStatic(req, res, url) {
     return res.end('পাওয়া যায়নি');
   }
   const ext = path.extname(file).toLowerCase();
+  const versioned = url.searchParams.has('v');
   res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream',
-    'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=3600' });
+    'Cache-Control': ext === '.html' ? 'no-cache'
+      : versioned ? 'public, max-age=31536000, immutable'
+      : 'public, max-age=604800' });
   fs.createReadStream(file).pipe(res);
 }
 

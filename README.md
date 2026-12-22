@@ -37,7 +37,7 @@ npm test
 
 ## Starter প্রোডাক্ট (দাম Admin থেকে বদলানো যাবে)
 
-ভ্যানিলা কেক (হাফ ৳300 / ১ পাউন্ড ৳500 / ২ পাউন্ড ৳950), চকলেট কেক (হাফ ৳450 / ১ পাউন্ড ৳800 / ২ পাউন্ড ৳1500), জন্মদিনের কাস্টম কেক (১ পাউন্ড ৳700 / ২ পাউন্ড ৳1300 / ৩ পাউন্ড ৳1900), কেক স্লাইস (৳80), কেক বানানোর কোর্স (দাম জানতে কল করুন)। Starter ছবিগুলো আঁকা ছবি — Admin থেকে আসল কেকের ছবি বসিয়ে নিন।
+সব পাউন্ড কেক — ভ্যানিলা, চকলেট, জন্মদিনের কাস্টম, রেড ভেলভেট, রসমালাই (হাফ পাউন্ড ৳200 / ১ পাউন্ড ৳400 / ২ পাউন্ড ৳800), কেক স্লাইস (৳80)। কেক বানানোর কোর্স product হিসেবে shop-এ দেখানো হয় না (inactive seed; Admin থেকে চালু করা যায়)। Starter ছবিগুলো আঁকা ছবি — Admin থেকে আসল কেকের ছবি বসিয়ে নিন।
 
 ## ফাইল
 
@@ -46,6 +46,15 @@ npm test
 - `public/admin.html`, `public/admin.js`, `public/admin.css` — Admin Panel
 - `public/logo.png`, `public/seed/` — logo ও starter ছবি
 - `test/run-tests.js` — `npm test`
+
+## Google SEO / Indexing
+
+- Unique Ghoor হলো **Roisul Group Of Industry-এর একটি প্রতিষ্ঠান** — footer, Link Tree, meta description আর JSON-LD `parentOrganization`-এ (founder: Roisul Islam) দেওয়া আছে; Admin → Store, Payment, SEO & Tracking থেকে লাইনটা বদলানো যায়।
+- Homepage title/meta description (দামসহ), keywords, canonical, Open Graph/Twitter, theme-color, geo (Savar) — Admin-এর SEO ঘর খালি রাখলে default গুলোই যাবে।
+- প্রতিটা কেকের আলাদা Google page: `/product/<id>` (যেমন `/product/chocolate-cake`) — unique title/meta, Product + AggregateOffer schema (৳200–৳800), breadcrumb, অর্ডার/WhatsApp/কল বাটন। ব্লগ পোস্টের page: `/blog/<id>`।
+- `/sitemap.xml`-এ home, `/link-tree`, সব available কেকের product page আর published ব্লগ থাকে (লুকানো কোর্স থাকে না)। `/robots.txt`-এ sitemap লিংক দেওয়া।
+- Schema: Bakery (parentOrganization সহ), WebSite + SearchAction (`/?q=`), FAQPage (পেজে দেখানো প্রশ্নই), BreadcrumbList। ভুয়া review/rating/ঠিকানা নেই।
+- Deploy-এর পর Search Console-এ sitemap আবার submit করে homepage + product page গুলোর indexing request দিতে হবে (দৈনিক quota থাকে)।
 
 ## Google verification — মুছবেন না
 

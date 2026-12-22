@@ -36,9 +36,41 @@ async function req(method, p, body, cookie) {
     // home + admin page
     let r = await req('GET', '/');
     ok(r.status === 200 && String(r.data).includes('Unique Ghoor'), 'home loads with brand');
-    ok(String(r.data).includes('facebook.com/p/Unique-Ghoor') && String(r.data).includes('tiktok.com/@unique.ghoor') && String(r.data).includes('instagram.com/uniqueghoor'), 'link-tree social buttons present');
+    ok(String(r.data).includes('facebook.com/p/Unique-Ghoor') && String(r.data).includes('tiktok.com/@unique.ghoor') && String(r.data).includes('instagram.com/uniqueghoor'), 'home small social links present');
+    ok(!String(r.data).includes('সব লিংক এক জায়গায়') && !String(r.data).includes('id="linktree"') &&
+       !String(r.data).includes('footLinktree') && !String(r.data).includes('menuLinktree') &&
+       String(r.data).includes('href="/link-tree"'), 'home has no big link-tree block, menu/footer link to /link-tree');
+    ok(String(r.data).includes('<meta name="google-site-verification" content="1SrCDrRQqs7LRGjsmhh2gqws7J3c-G4QFdp__52GQSE" />'),
+       'google verification meta in home head');
+    r = await req('GET', '/google07bd7745365af63b.html');
+    ok(r.status === 200 && String(r.data).trim() === 'google-site-verification: google07bd7745365af63b.html',
+       'google verification HTML file route');
+    r = await req('GET', '/link-tree');
+    const ltHtml = String(r.data);
+    ok(r.status === 200 && ltHtml.includes('<title>Link Tree | Unique Ghoor</title>') &&
+       ltHtml.includes('class="lt-logo"') && ltHtml.includes('src="/logo.png"') &&
+       ltHtml.includes('rel="canonical"') && ltHtml.includes('/link-tree') &&
+       ltHtml.includes('property="og:title"'), 'link-tree page: title, logo, canonical/OG');
+    const ltOrder = ['Website-এ কেক অর্ডার করুন','Facebook পেজ','TikTok','Instagram','WhatsApp-এ অর্ডার','কল করুন']
+      .map(x => ltHtml.indexOf(x));
+    ok(ltOrder.every((v,i) => v >= 0 && (i === 0 || v > ltOrder[i-1])) &&
+       ltHtml.includes('https://uniqueghoor.onrender.com/#shop') &&
+       ltHtml.includes('01313849857') && ltHtml.includes('wa.me/8801313849857') && ltHtml.includes('tel:01796114166') && ltHtml.includes('কল করুন') && ltHtml.includes('01796114166') &&
+       !ltHtml.includes('bottom-nav') && !ltHtml.includes('float-cart'),
+       'link-tree buttons website-first, phone/WhatsApp, no cart/bottom-nav clutter');
+    r = await req('GET', '/links');
+    ok(String(r.data).includes('Link Tree | Unique Ghoor'), '/links redirects to link-tree');
     r = await req('GET', '/admin');
     ok(r.status === 200 && String(r.data).includes('Admin Panel'), 'admin page loads');
+    // batch5 mobile homepage structure (server HTML; cards render client-side)
+    r = await req('GET', '/');
+    const home5 = String(r.data);
+    const order5 = ['id="banner"', 'id="featuredCategories"', 'id="topSelling"', 'id="shop"'].map(x => home5.indexOf(x));
+    ok(order5.every((v, i) => v >= 0 && (i === 0 || v > order5[i - 1])) &&
+       home5.includes('Featured Categories') && home5.includes('Top Selling Products') &&
+       home5.includes('id="catCarousel"') && home5.includes('id="catPrev"') && home5.includes('id="catNext"') &&
+       home5.includes('skeleton-card') && home5.includes('batch5'),
+       'home order banner -> featured categories -> top selling -> shop, skeleton, cache batch5');
 
     // products
     r = await req('GET', '/api/products');
@@ -51,7 +83,7 @@ async function req(method, p, body, cookie) {
 
     // settings public
     r = await req('GET', '/api/settings');
-    ok(r.status === 200 && r.data.phone === '01796114166' && r.data.shopOpen === true, 'public settings');
+    ok(r.status === 200 && r.data.phone === '01796114166' && r.data.whatsapp === '01313849857' && r.data.shopOpen === true && r.data.featuredCategoriesTitle === 'Featured Categories' && r.data.topSellingTitle === 'Top Selling Products', 'public settings incl section titles');
 
     // unauthenticated admin refused
     r = await req('GET', '/api/admin/products');
@@ -253,7 +285,8 @@ async function req(method, p, body, cookie) {
     r = await req('GET', '/sitemap.xml');
     ok(r.status === 200 && String(r.data).includes('<urlset') &&
        String(r.data).includes('https://uniqueghoor.onrender.com/#product=red-velvet-cake') &&
-       String(r.data).includes('#blog=' + seoBlog.data.id), 'sitemap.xml has home, products, published blog');
+       String(r.data).includes('#blog=' + seoBlog.data.id) &&
+       String(r.data).includes('https://uniqueghoor.onrender.com/link-tree'), 'sitemap.xml has home, link-tree, products, published blog');
     await req('DELETE', '/api/admin/blogs/' + seoBlog.data.id, null, cookie);
     r = await req('GET', '/');
     const homeHtml = String(r.data);
@@ -264,8 +297,8 @@ async function req(method, p, body, cookie) {
        homeHtml.includes('"priceCurrency":"BDT"'), 'home JSON-LD Bakery + Product/Offer schema');
     ok(homeHtml.includes('আমাদের কেক ও দাম') && homeHtml.includes('রেড ভেলভেট') && homeHtml.includes('৳500'),
        'server-rendered SEO cake names/prices without JS');
-    ok(homeHtml.includes('id="linktree"') && homeHtml.includes('id="footLinktree"') && homeHtml.includes('id="menuLinktree"'),
-       'link-tree containers in hero, footer, menu');
+    ok(!homeHtml.includes('সব লিংক এক জায়গায়') && homeHtml.includes('href="/link-tree">Link Tree</a>'),
+       'homepage clean of link-tree block, Link Tree links present');
 
     // ---- batch2: related products + chat ----
     r = await req('GET', '/api/related?ids=chocolate-cake');
@@ -279,7 +312,7 @@ async function req(method, p, body, cookie) {
     r = await req('POST', '/api/chat', { message: 'অর্ডার করবো কিভাবে?' });
     ok(r.status === 200 && /WhatsApp|অর্ডার/.test(r.data.reply), 'chat answers order how-to');
     r = await req('POST', '/api/chat', { message: 'আজ আবহাওয়া কেমন?' });
-    ok(r.status === 200 && String(r.data.whatsapp).includes('wa.me/8801796114166'), 'chat fallback escalates to WhatsApp');
+    ok(r.status === 200 && String(r.data.whatsapp).includes('wa.me/8801313849857'), 'chat fallback escalates to WhatsApp');
 
     // ---- batch2: customiser settings save + validation ----
     r = await req('PUT', '/api/admin/settings', { englishFont: 'Plus Jakarta Sans', baseFontSize: 18,
@@ -379,6 +412,32 @@ async function req(method, p, body, cookie) {
     r = await req('POST', '/api/admin/login', { password: 'newpass123' });
     ok(r.status === 200, 'new DB password logs in');
     cookie = newCookie || cookie;
+
+    // WhatsApp migration: old stored number updates once, call/bKash untouched, later edits kept
+    {
+      const migFile = path.join(tmp, 'mig.json');
+      fs.writeFileSync(migFile, JSON.stringify({ products: [], orders: [], categories: [],
+        settings: { phone: '01796114166', whatsapp: '01796114166', bkashNumber: '01796114166' } }));
+      const boot = async () => {
+        const s2 = spawn('node', ['server.js'], { cwd: path.join(__dirname, '..'),
+          env: { ...env, PORT: '34568', DATA_FILE: migFile }, stdio: 'ignore' });
+        let data = null;
+        for (let i = 0; i < 50; i++) {
+          try { const rr = await fetch('http://127.0.0.1:34568/api/settings'); if (rr.ok) { data = await rr.json(); break; } } catch {}
+          await new Promise(r2 => setTimeout(r2, 200));
+        }
+        s2.kill(); await new Promise(r2 => setTimeout(r2, 300));
+        return data;
+      };
+      let d = await boot();
+      ok(d && d.whatsapp === '01313849857' && d.phone === '01796114166' && d.bkashNumber === '01796114166',
+         'whatsapp migration: old stored number -> 01313849857, call/bKash unchanged');
+      const saved = JSON.parse(fs.readFileSync(migFile, 'utf8'));
+      saved.settings.whatsapp = '01999999999';
+      fs.writeFileSync(migFile, JSON.stringify(saved));
+      d = await boot();
+      ok(d && d.whatsapp === '01999999999', 'whatsapp migration runs once, later owner edit kept');
+    }
   } catch (e) {
     failed++; console.log('FAIL exception', e);
     console.log(bootLog);

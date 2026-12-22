@@ -1,0 +1,48 @@
+# Unique Ghoor — কেকের ওয়েবসাইট
+
+Unique Ghoor-এর proper cake ecommerce website: link-tree social বাটন (Facebook/TikTok/Instagram) সহ একই ওয়েবসাইটে কেকের দোকান। কাস্টমার কেক দেখে সাইজ/ফ্লেভার বেছে অর্ডার করতে পারে (ক্যাশ অন ডেলিভারি), আর মালিক Admin Panel থেকে প্রোডাক্ট, ছবি/ভিডিও, দাম, অর্ডার, সেটিংস সব চালাতে পারে। কোনো Muse watermark নেই।
+
+## লোকালে চালানো
+
+```bash
+npm install
+ADMIN_PASSWORD=আপনার-password npm start
+# ওয়েবসাইট: http://localhost:3000
+# Admin:    http://localhost:3000/admin
+npm test
+```
+
+`DATABASE_URL` না থাকলে ডেটা `data.local.json` ফাইলে থাকে (dev/test-এর জন্য)।
+
+## Deploy (Render + Supabase)
+
+- GitHub repo: `millionaireroisul-spec/unique-ghoor`
+- Render-এ **Web Service** (static site নয়), free plan, build `npm install`, start `node server.js` — `render.yaml` দেওয়া আছে।
+- Env vars (Render dashboard-এ নিজে সেট করুন, কোডে কখনো নয়):
+  - `DATABASE_URL` — আপনার Supabase Postgres connection string। টেবিল (`unique_ghoor_products`, `unique_ghoor_orders`, `unique_ghoor_settings`) প্রথম চালুতে নিজে তৈরি হয়ে যাবে, starter প্রোডাক্টও নিজে বসবে।
+  - `ADMIN_PASSWORD` — Admin Panel-এর password, নিজে ঠিক করে সেট করুন। সেট না করলে Admin login বন্ধ থাকবে।
+- আগের static site-এর বদলে Web Service একই নামে (`uniqueghoor`) করলে ঠিকানা একই থাকবে: https://uniqueghoor.onrender.com — QR code বদলাতে হবে না।
+- Free plan ঘুমিয়ে থাকে: অনেকক্ষণ কেউ না এলে প্রথমবার খুলতে ~৫০ সেকেন্ড লাগতে পারে।
+
+## Admin Panel ব্যবহার (সহজ ধাপ)
+
+1. ওয়েবসাইটের ঠিকানার শেষে `/admin` লিখে যান (যেমন `uniqueghoor.onrender.com/admin`), password দিয়ে login করুন।
+2. **নতুন কেক যোগ:** প্রোডাক্ট → "+ নতুন প্রোডাক্ট যোগ করুন" → নাম, ক্যাটাগরি, বিবরণ, ফ্লেভার লিখুন।
+3. **দাম বসানো:** "সাইজ ও দাম" ঘরে সাইজ (হাফ পাউন্ড/১ পাউন্ড/২ পাউন্ড) আর দাম লিখুন। "+ আরেকটা সাইজ" দিয়ে আরও সাইজ যোগ করুন। অফার থাকলে "আগের দাম" ঘরে পুরনো দাম দিন। দাম 0 দিলে "দাম জানতে কল করুন" দেখাবে।
+4. **ছবি যোগ:** "ছবি আপলোড" দিয়ে ফোন থেকে একাধিক ছবি একসাথে দিন — প্রথম ছবিটাই কভার। যেকোনো ছবিকে "কভার করুন" দিয়ে কভার বানানো যায়।
+5. **ভিডিও যোগ:** ছোট ভিডিও (৬MB-এর নিচে) সরাসরি আপলোড, বড় ভিডিও YouTube/Facebook/TikTok-এ আপলোড করে লিংকটা পেস্ট করে "লিংক যোগ করুন"।
+6. **সেভ করুন** চাপলেই ওয়েবসাইটে দেখাবে। দাম বদলাতে প্রোডাক্টে "এডিট" করে দাম বদলে সেভ করুন।
+7. **অর্ডার দেখা:** অর্ডার ট্যাবে নতুন অর্ডার আসবে — কাস্টমারের নাম, মোবাইল, ঠিকানা, কেক, সাইজ, কেকে লেখা, ডেলিভারির তারিখ/সময় সব থাকবে। অবস্থা বদলান: নতুন → কনফার্ম → বানানো হচ্ছে → ডেলিভারি হয়েছে। কল/WhatsApp বাটনও আছে।
+8. **সেটিংস:** ডেলিভারি চার্জ, কত টাকায় ফ্রি ডেলিভারি, ফোন/WhatsApp নম্বর, উপরের ঘোষণা, দোকান খোলা/বন্ধ — সব এখান থেকে।
+
+## Starter প্রোডাক্ট (দাম Admin থেকে বদলানো যাবে)
+
+ভ্যানিলা কেক (হাফ ৳300 / ১ পাউন্ড ৳500 / ২ পাউন্ড ৳950), চকলেট কেক (হাফ ৳450 / ১ পাউন্ড ৳800 / ২ পাউন্ড ৳1500), জন্মদিনের কাস্টম কেক (১ পাউন্ড ৳700 / ২ পাউন্ড ৳1300 / ৩ পাউন্ড ৳1900), কেক স্লাইস (৳80), কেক বানানোর কোর্স (দাম জানতে কল করুন)। Starter ছবিগুলো আঁকা ছবি — Admin থেকে আসল কেকের ছবি বসিয়ে নিন।
+
+## ফাইল
+
+- `server.js` — সার্ভার + API + ডেটাবেস (Postgres বা local JSON)
+- `public/index.html`, `public/app.js`, `public/styles.css` — কাস্টমার ওয়েবসাইট
+- `public/admin.html`, `public/admin.js`, `public/admin.css` — Admin Panel
+- `public/logo.png`, `public/seed/` — logo ও starter ছবি
+- `test/run-tests.js` — `npm test`

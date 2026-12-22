@@ -724,8 +724,13 @@ async function renderStore() {
   </div>
   <div class="card"><h3>SEO (Google-এ দেখানোর জন্য)</h3>
     <div class="help">Google Search Console verification (meta tag + HTML file) ওয়েবসাইটে বসানো আছে — ওটা মুছবেন না, মুছলে Google-এর মালিকানা যাচাই বাতিল হয়ে যাবে।</div>
-    <div class="field"><label>SEO Title</label><input name="seoTitle" value="${esc(s.seoTitle || '')}" placeholder="Unique Ghoor — সাভারে কেক অর্ডার ও হোম ডেলিভারি"></div>
-    <div class="field"><label>SEO Description</label><textarea name="seoDescription" rows="2" placeholder="জন্মদিনের কেক, চকলেট, ভ্যানিলা, রেড ভেলভেট — সাভারে হোম ডেলিভারি, ক্যাশ অন ডেলিভারি।">${esc(s.seoDescription || '')}</textarea></div>
+    <div class="field"><label>SEO Title</label><input name="seoTitle" value="${esc(s.seoTitle || '')}" placeholder="Unique Ghoor | সাভারে কেক অর্ডার — Birthday Cake Home Delivery in Savar"></div>
+    <div class="grid2">
+      <div class="field"><label>মূল প্রতিষ্ঠান (Parent Organization)</label><input name="parentOrg" value="${esc(s.parentOrg || 'Roisul Group Of Industry')}"></div>
+      <div class="field"><label>Footer / Link Tree-তে দেখানো লাইন</label><input name="parentOrgLine" value="${esc(s.parentOrgLine || 'Unique Ghoor — Roisul Group Of Industry-এর একটি প্রতিষ্ঠান')}"></div>
+    </div>
+    <div class="help">খালি রাখলে উপরের default SEO Title/Description Google-এ যাবে। প্রতিটা কেকের আলাদা Google page আছে: <b>/product/কেকের-id</b> — sitemap-এ নিজে নিজে যোগ হয়।</div>
+    <div class="field"><label>SEO Description</label><textarea name="seoDescription" rows="2" placeholder="Unique Ghoor সাভারের কেকের দোকান — জন্মদিনের কাস্টম কেক, চকলেট, ভ্যানিলা, রেড ভেলভেট, রসমালাই। হাফ পাউন্ড ৳200, ১ পাউন্ড ৳400, ২ পাউন্ড ৳800। সাভারে হোম ডেলিভারি, ক্যাশ অন ডেলিভারি।">${esc(s.seoDescription || '')}</textarea></div>
   </div>
   <div class="card"><h3>Tracking — Pixel সেটআপ</h3>
     <p style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 8px">
@@ -797,7 +802,7 @@ async function renderStore() {
     const fd = new FormData(e.target);
     const payload = {};
     ['shopName','address','phone','whatsapp','deliveryAreas','bkashNumber','bkashInstructions',
-     'seoTitle','seoDescription','fbPixelId','ga4Id','gtmId','tiktokPixelId','metaTestEventCode',
+     'seoTitle','seoDescription','parentOrg','parentOrgLine','fbPixelId','ga4Id','gtmId','tiktokPixelId','metaTestEventCode',
      'websiteUrl','facebookUrl','tiktokUrl','instagramUrl','linkTreeTitle','linkTreeTagline']
       .forEach(k => payload[k] = fd.get(k));
     payload.deliveryCharge = fd.get('deliveryCharge');

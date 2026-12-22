@@ -958,3 +958,36 @@ h1,h2,h3,h4{letter-spacing:0;overflow:visible}
   .chat-bubble svg{width:24px;height:24px}
   body.has-chat .wa-bubble{bottom:calc(140px + env(safe-area-inset-bottom))}
 }
+
+/* ---------- batch6: SEO product/blog pages, FAQ, parent org ---------- */
+.parent-org{font-size:14px;opacity:.85}
+.lt-parent{margin:-6px 0 14px;font-size:14px;opacity:.75;text-align:center}
+.card-title-link{color:inherit;text-decoration:none}
+.card-title-link:hover{text-decoration:underline}
+a.thumb{display:block}
+.faq-item{border:1px solid #e5e0d8;border-radius:14px;padding:14px 16px;margin:10px 0;background:#fff}
+.faq-item summary{cursor:pointer;font-weight:600;line-height:1.6}
+.faq-item p{margin:8px 0 2px;line-height:1.75}
+.seo-head{position:sticky;top:0;background:rgba(255,250,243,.95);backdrop-filter:blur(8px);z-index:20;border-bottom:1px solid #eee3d5}
+.seo-head-in{display:flex;align-items:center;gap:12px;padding-top:10px;padding-bottom:10px}
+.seo-head .logo img{height:44px;width:auto;display:block}
+.seo-head-links{margin-left:auto;display:flex;gap:16px;flex-wrap:wrap}
+.seo-head-links a{color:inherit;font-weight:600;text-decoration:none}
+.seo-page{padding-top:22px;padding-bottom:40px}
+.seo-crumb{margin-bottom:18px;font-size:15px}
+.seo-crumb a{color:inherit}
+.seo-product{display:grid;grid-template-columns:1fr 1fr;gap:28px;align-items:start}
+.seo-gallery img{width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:20px;display:block;margin-bottom:12px;background:#f3efe8}
+.seo-info h1{font-size:34px;line-height:1.35;margin:6px 0 10px}
+.seo-price{font-size:26px;font-weight:800;color:#e86a17;margin:0 0 12px}
+.seo-sizes{list-style:none;padding:0;margin:0 0 16px}
+.seo-sizes li{display:flex;gap:12px;align-items:baseline;padding:10px 14px;border:1px solid #e5e0d8;border-radius:12px;margin-bottom:8px;background:#fff}
+.seo-sizes b{margin-left:auto}
+.seo-cta{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+.seo-others{margin-top:36px}
+.seo-others li{margin:8px 0;line-height:1.7}
+.seo-blog{max-width:760px}
+.seo-blog h1{font-size:32px;line-height:1.4}
+.seo-blog p{line-height:1.85}
+.seo-blog-cover{width:100%;border-radius:18px;margin:14px 0}
+@media (max-width:720px){.seo-product{grid-template-columns:1fr}.seo-info h1{font-size:28px}.seo-head-links{gap:10px;font-size:14px}}

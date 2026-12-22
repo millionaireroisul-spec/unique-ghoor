@@ -133,6 +133,9 @@ async function load() {
   renderOffers();
   renderCartCount();
   watchReveal();
+  const qParam = new URLSearchParams(location.search).get('q');
+  if (qParam) { $('#search').value = qParam; renderGrid();
+    const shop = $('#shop'); if (shop) shop.scrollIntoView(); }
   const hash = location.hash || '';
   if (hash === '#cart') openCart();
   else if (hash === '#menu') openMenu();
@@ -155,10 +158,10 @@ function renderBlogs(list) {
   if (!sec || !list.length || settings.showBlog === false) return;
   sec.hidden = false;
   $('#blogGrid').innerHTML = list.map(b => `<article class="card blog-card reveal" data-blog="${esc(b.id)}">
-    <div class="thumb">${b.cover ? `<img src="${esc(b.cover)}" alt="" loading="lazy">` : '<img src="/seed/birthday.svg" alt="">'}</div>
+    <div class="thumb">${b.cover ? `<img src="${esc(b.cover)}" alt="${esc(b.title)}" loading="lazy">` : '<img src="/seed/birthday.svg" alt="কেক">'}</div>
     <div class="card-body"><h3>${esc(b.title)}</h3>
-    <span class="text-link">পড়ুন<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></span></div></article>`).join('');
-  document.querySelectorAll('[data-blog]').forEach(el => el.onclick = () => openBlog(el.dataset.blog));
+    <a class="text-link" href="/blog/${encodeURIComponent(b.id)}">পড়ুন<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></a></div></article>`).join('');
+  document.querySelectorAll('[data-blog]').forEach(el => el.onclick = e => { e.preventDefault(); openBlog(el.dataset.blog); });
   watchReveal($('#blogGrid'));
 }
 async function openBlog(id) {
@@ -169,7 +172,7 @@ async function openBlog(id) {
     $('#blogBox').innerHTML = `<div class="blog-post">
       <button class="x" type="button" id="closeBlog" aria-label="বন্ধ করুন" style="float:right"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       <h3>${esc(b.title)}</h3>
-      ${b.cover ? `<img class="cover" src="${esc(b.cover)}" alt="">` : ''}
+      ${b.cover ? `<img class="cover" src="${esc(b.cover)}" alt="${esc(b.title)}">` : ''}
       <div class="body">${esc(b.body || '')}</div></div>`;
     $('#overlay').classList.add('open');
     $('#blogModal').classList.add('open');
@@ -194,7 +197,8 @@ function applySettings(preview) {
   const root = document.documentElement.style;
   if (st.primaryColor) { root.setProperty('--green', st.primaryColor); root.setProperty('--green-deep', st.primaryColor); }
   if (st.accentColor) root.setProperty('--orange', st.accentColor);
-  if (st.heroHeadline) $('#heroHeadline').textContent = st.heroHeadline;
+  if (st.heroHeadline) $('#heroHeadline').textContent = st.heroHeadline === 'কেকটা হোক ঠিক মনের মতো।'
+    ? 'সাভারে কেক অর্ডার — কেকটা হোক ঠিক মনের মতো।' : st.heroHeadline;
   if (st.heroSubtext) $('#heroSubtext').textContent = st.heroSubtext;
   if (Array.isArray(st.bannerSlides) && st.bannerSlides.length) {
     $('#bannerTrack').innerHTML = st.bannerSlides.map(b => `
@@ -302,16 +306,16 @@ function productCardHtml(p) {
     ? `<button type="button" class="btn-add-cart" data-add="${esc(p.id)}">${cartIconSvg}${esc(settings.addCartText || 'Add To Cart')}</button>`
     : `<a class="btn-add-cart btn-wa-card" href="${wa}" target="_blank" rel="noopener">${esc(settings.whatsappBtnText || 'Order On WhatsApp')}</a>`;
   return `<article class="card compact-card reveal">
-    <div class="thumb" data-open="${esc(p.id)}" role="button" tabindex="0" aria-label="${esc(p.name)}">${mediaThumbHtml(p.thumb, p.name)}${p.featured ? `<span class="best-badge">${flameSvg}Best Selling</span>` : ''}</div>
+    <a class="thumb" href="/product/${encodeURIComponent(p.id)}" data-open="${esc(p.id)}" aria-label="${esc(p.name)}">${mediaThumbHtml(p.thumb, p.name)}${p.featured ? `<span class="best-badge">${flameSvg}Best Selling</span>` : ''}</a>
     <div class="card-body">
-      <h3 data-open="${esc(p.id)}" role="button" tabindex="0">${esc(p.name)}</h3>
+      <h3><a class="card-title-link" href="/product/${encodeURIComponent(p.id)}" data-open="${esc(p.id)}">${esc(p.name)}</a></h3>
       ${priceHtml}
       ${action}
     </div></article>`;
 }
 function bindCards(scope) {
   (scope || document).querySelectorAll('[data-open]').forEach(b => {
-    b.onclick = () => openProduct(b.dataset.open);
+    b.onclick = e => { e.preventDefault(); openProduct(b.dataset.open); };
     b.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openProduct(b.dataset.open); } };
   });
   (scope || document).querySelectorAll('[data-add]').forEach(b => b.onclick = () => quickAdd(b.dataset.add, b));
@@ -344,7 +348,7 @@ function renderFeaturedCategories() {
     const rep = products.find(p => p.category === name && p.thumb && p.thumb.type === 'image');
     const img = (adminCat && adminCat.image) || (rep && rep.thumb.src) || '/seed/birthday.svg';
     return `<button type="button" class="cat-card ${name === activeCat ? 'active' : ''}" data-featured-cat="${esc(name)}" aria-label="${esc(name)} কেক দেখুন">
-      <span class="cat-icon"><img src="${esc(img)}" alt="" loading="lazy"></span>
+      <span class="cat-icon"><img src="${esc(img)}" alt="${esc(name)}" loading="lazy"></span>
       <span class="cat-name">${esc(name)}</span></button>`;
   }).join('');
   row.querySelectorAll('[data-featured-cat]').forEach(b => b.onclick = () => {
@@ -490,7 +494,7 @@ function renderProduct() {
         <div class="thumbs">${media.map((m, i) =>
           `<button type="button" data-media="${i}" class="${i === mediaIdx ? 'active' : ''}" aria-label="ছবি ${i + 1}">${m.type === 'video'
             ? '<img src="/seed/birthday.svg" alt="ভিডিও"><span class="vid-lbl">ভিডিও</span>'
-            : `<img src="${esc(m.src)}" alt="ছবি ${i + 1}">`}</button>`).join('')}</div>
+            : `<img src="${esc(m.src)}" alt="${esc(p.name)} ছবি ${i + 1}">`}</button>`).join('')}</div>
         <div class="gallery-main" id="galleryMain">
           ${galleryMainHtml(media[mediaIdx], p.name)}
           ${save ? `<div class="discount-circle"><b>${taka(save)}</b><span>DISCOUNT</span></div>` : ''}

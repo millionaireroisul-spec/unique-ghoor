@@ -427,6 +427,10 @@ async function renderTheme() {
     <div class="field"><label>উপরের ঘোষণা (Announcement)</label><input name="announcement" value="${esc(s.announcement)}"></div>
     <div class="field"><label>বড় হেডলাইন (Hero headline)</label><input name="heroHeadline" value="${esc(s.heroHeadline || '')}"></div>
     <div class="field"><label>হেডলাইনের নিচের লেখা</label><textarea name="heroSubtext" rows="3">${esc(s.heroSubtext || '')}</textarea></div>
+    <div class="grid2">
+      <div class="field"><label>Featured Categories Title</label><input name="featuredCategoriesTitle" value="${esc(s.featuredCategoriesTitle || 'Featured Categories')}"></div>
+      <div class="field"><label>Top Selling Title</label><input name="topSellingTitle" value="${esc(s.topSellingTitle || 'Top Selling Products')}"></div>
+    </div>
     <h3 style="margin-top:28px">রঙ</h3>
     <div class="color-row" id="presets">${presets.map(([p, a, label]) =>
       `<button type="button" class="swatch ${s.primaryColor === p && s.accentColor === a ? 'active' : ''}"
@@ -512,6 +516,7 @@ async function renderTheme() {
     const fd = new FormData(e.target);
     await saveSettings({
       announcement: fd.get('announcement'), heroHeadline: fd.get('heroHeadline'), heroSubtext: fd.get('heroSubtext'),
+      featuredCategoriesTitle: fd.get('featuredCategoriesTitle'), topSellingTitle: fd.get('topSellingTitle'),
       primaryColor: fd.get('primaryColor'), accentColor: fd.get('accentColor'),
       showTopSelling: !!fd.get('showTopSelling'), showOffers: !!fd.get('showOffers'),
       showCourse: !!fd.get('showCourse'), showReviews: !!fd.get('showReviews'), showBlog: !!fd.get('showBlog'),

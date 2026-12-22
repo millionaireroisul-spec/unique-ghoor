@@ -5,7 +5,7 @@ const enDigits = v => String(v == null ? '' : v).replace(/[০-৯]/g, d => '০
 const taka = n => '৳' + Number(n || 0).toLocaleString('en-IN');
 const waNumber = n => { let s = String(n || '').replace(/\D/g, ''); if (s.startsWith('0')) s = '880' + s.slice(1); return s; };
 
-let settings = { deliveryCharge: 80, freeDeliveryMin: 0, phone: '01796114166', whatsapp: '01796114166', shopOpen: true,
+let settings = { deliveryCharge: 80, freeDeliveryMin: 0, phone: '01796114166', whatsapp: '01313849857', shopOpen: true,
   orderBtnText: 'অর্ডার করুন', addCartText: 'ADD TO CART', buyNowText: 'BUY NOW',
   whatsappBtnText: 'Order On WhatsApp', callBtnText: 'Call For Order', checkoutBtnText: 'CHECKOUT',
   chatEnabled: true, chatName: 'Unique Ghoor সহকারী', englishFont: 'Inter', baseFontSize: 17,
@@ -97,6 +97,7 @@ function renderCartCount() {
   const bn = $('#bnCount'); if (bn) bn.textContent = n;
   const fc = $('#floatCount'); if (fc) fc.textContent = n + (n === 1 ? ' Item' : ' Items');
   const ft = $('#floatTotal'); if (ft) ft.textContent = taka(cartSubtotal());
+  const fcEl = $('#floatCart'); if (fcEl) fcEl.classList.toggle('is-empty', n === 0);
 }
 function startPrice(p) { const ps = p.sizes.map(s => s.price).filter(x => x > 0); return ps.length ? Math.min(...ps) : 0; }
 function firstRegular(p) { const s = p.sizes.find(x => x.price === startPrice(p)); return s && s.regularPrice ? s.regularPrice : null; }
@@ -126,6 +127,7 @@ async function load() {
   initChat();
   initAdminBar();
   renderChips();
+  renderFeaturedCategories();
   renderGrid();
   renderFeatured();
   renderOffers();
@@ -203,7 +205,9 @@ function applySettings(preview) {
     document.querySelectorAll('#bannerTrack [data-cat-link]').forEach(a =>
       a.addEventListener('click', () => { activeCat = a.dataset.catLink; renderChips(); renderGrid(); }));
   }
-  const fw = $('#featuredWrap'); if (fw && st.showTopSelling === false) fw.dataset.hiddenByTheme = '1';
+  const ts = $('#topSelling'); if (ts && st.showTopSelling === false) ts.hidden = true;
+  const fct = $('#featuredCategoriesTitle'); if (fct) fct.textContent = st.featuredCategoriesTitle || 'Featured Categories';
+  const tst = $('#topSellingTitle'); if (tst) tst.textContent = st.topSellingTitle || 'Top Selling Products';
   if (st.showOffers === false) { const o = $('#offers'); if (o) o.hidden = true; }
   if (st.showCourse === false) { const c = $('#course'); if (c) c.style.display = 'none'; }
   if (st.showReviews === false) { const r = $('#reviews'); if (r) r.hidden = true; }
@@ -214,6 +218,7 @@ function applySettings(preview) {
   $('#callLbl').textContent = phone;
   $('#footPhone').href = 'tel:' + phone;
   $('#footPhone').textContent = phone;
+  const fw2 = $('#footWa'); if (fw2) { fw2.href = 'https://wa.me/' + waNumber(st.whatsapp || phone); fw2.textContent = st.whatsapp || phone; }
   $('#footAreas').textContent = st.deliveryAreas || 'সাভার ও আশেপাশের এলাকা';
   const wa = 'https://wa.me/' + waNumber(st.whatsapp || phone);
   $('#waBtn').href = wa; $('#heroWa').href = wa;
@@ -276,29 +281,91 @@ function mediaThumbHtml(m, name) {
   }
   return `<img src="${esc(m.src)}" alt="${esc(name)}" loading="lazy">`;
 }
+function startSize(p) {
+  const priced = p.sizes.filter(x => x.price > 0);
+  if (!priced.length) return p.sizes[0] || { label: '', price: 0 };
+  return priced.reduce((a, b) => (b.price < a.price ? b : a));
+}
+const cartIconSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8h15l-1.5 9h-12z"/><path d="M6 8L5 3H2"/><circle cx="9" cy="20" r="1.4"/><circle cx="17" cy="20" r="1.4"/></svg>';
+const flameSvg = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2s5 4.6 5 9.5A5 5 0 0 1 7 11.5c0-1.8.8-3.2 1.8-4.6.3 1 .9 1.8 1.7 2.3C10.3 6.4 11 4 12 2zm0 20a7.5 7.5 0 0 1-7.5-7.5c0-2.2 1-4.2 2.2-5.9-.1 1.4.4 2.6 1.3 3.5C8.6 9.6 10 6.6 12 4.4c2.4 2.6 4 5.4 4 8.1 0 .9-.2 1.8-.5 2.6.7-.6 1.2-1.4 1.5-2.4 1.5 1.9 2.5 3.9 2.5 5.8A7.5 7.5 0 0 1 12 22z"/></svg>';
+function productCardHtml(p) {
+  const size = startSize(p);
+  const price = size.price || 0;
+  const reg = size.regularPrice && size.regularPrice > price ? size.regularPrice : null;
+  const save = reg ? reg - price : 0;
+  const wa = 'https://wa.me/' + waNumber(settings.whatsapp || settings.phone || '01313849857') +
+    '?text=' + encodeURIComponent('আসসালামু আলাইকুম, ' + p.name + ' সম্পর্কে জানতে চাই');
+  const priceHtml = price > 0
+    ? `<div class="price card-price"><span class="now">${taka(price)}</span>${reg ? `<s>${taka(reg)}</s><span class="save-pill">Save ${taka(save)}</span>` : ''}</div>`
+    : '<div class="price card-price"><span class="call-price">দাম জানতে কল করুন</span></div>';
+  const action = price > 0
+    ? `<button type="button" class="btn-add-cart" data-add="${esc(p.id)}">${cartIconSvg}${esc(settings.addCartText || 'Add To Cart')}</button>`
+    : `<a class="btn-add-cart btn-wa-card" href="${wa}" target="_blank" rel="noopener">${esc(settings.whatsappBtnText || 'Order On WhatsApp')}</a>`;
+  return `<article class="card compact-card reveal">
+    <div class="thumb" data-open="${esc(p.id)}" role="button" tabindex="0" aria-label="${esc(p.name)}">${mediaThumbHtml(p.thumb, p.name)}${p.featured ? `<span class="best-badge">${flameSvg}Best Selling</span>` : ''}</div>
+    <div class="card-body">
+      <h3 data-open="${esc(p.id)}" role="button" tabindex="0">${esc(p.name)}</h3>
+      ${priceHtml}
+      ${action}
+    </div></article>`;
+}
+function bindCards(scope) {
+  (scope || document).querySelectorAll('[data-open]').forEach(b => {
+    b.onclick = () => openProduct(b.dataset.open);
+    b.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openProduct(b.dataset.open); } };
+  });
+  (scope || document).querySelectorAll('[data-add]').forEach(b => b.onclick = () => quickAdd(b.dataset.add, b));
+}
+function quickAdd(id, btn) {
+  const p = products.find(x => x.id === id);
+  if (!p) return;
+  const size = startSize(p);
+  if (!size.price) { openProduct(id); return; }
+  const flavour = (p.flavours || [])[0] || '';
+  const key = [p.id, size.label, flavour, ''].join('|');
+  const found = cart.find(i => i.key === key);
+  if (found) found.qty = Math.min(20, found.qty + 1);
+  else cart.push({ key, productId: p.id, name: p.name, sizeLabel: size.label, price: size.price,
+    flavour, cakeMessage: '', qty: 1 });
+  Tracking.event('add_to_cart', { value: size.price, content_ids: [p.id] });
+  const card = btn.closest('.card');
+  flyToCart(btn, p.thumb && p.thumb.type === 'image' ? p.thumb.src : '', card);
+  saveCart();
+  toast('কার্টে যোগ হয়েছে — ' + p.name + ' (' + enDigits(size.label) + ')');
+}
+function renderFeaturedCategories() {
+  const sec = $('#featuredCategories'), row = $('#catCarousel');
+  if (!sec || !row) return;
+  const cats = categories().filter(c => c !== 'সব');
+  if (!cats.length) { sec.hidden = true; return; }
+  sec.hidden = false;
+  row.innerHTML = cats.map(name => {
+    const adminCat = categoriesData.find(c => c.name === name);
+    const rep = products.find(p => p.category === name && p.thumb && p.thumb.type === 'image');
+    const img = (adminCat && adminCat.image) || (rep && rep.thumb.src) || '/seed/birthday.svg';
+    return `<button type="button" class="cat-card ${name === activeCat ? 'active' : ''}" data-featured-cat="${esc(name)}" aria-label="${esc(name)} কেক দেখুন">
+      <span class="cat-icon"><img src="${esc(img)}" alt="" loading="lazy"></span>
+      <span class="cat-name">${esc(name)}</span></button>`;
+  }).join('');
+  row.querySelectorAll('[data-featured-cat]').forEach(b => b.onclick = () => {
+    activeCat = b.dataset.featuredCat;
+    renderChips(); renderGrid(); renderFeaturedCategories();
+    const shop = $('#shop');
+    if (shop) shop.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
+  });
+  dragScroll(row);
+}
 function renderGrid() {
   const q = ($('#search').value || '').trim().toLowerCase();
   const list = products.filter(p =>
     (activeCat === 'সব' || p.category === activeCat) &&
     (!q || (p.name + ' ' + p.category + ' ' + (p.description || '')).toLowerCase().includes(q)));
-  if (!list.length) { $('#grid').innerHTML = '<div class="empty">কোনো কেক পাওয়া যায়নি।</div>'; return; }
-  $('#grid').innerHTML = list.map(p => {
-    const price = startPrice(p), reg = firstRegular(p);
-    const priceHtml = price > 0
-      ? `<div class="price"><span class="from">শুরু </span>${reg ? `<s>${taka(reg)}</s>` : ''}${taka(price)}</div>`
-      : '<div class="price">দাম জানতে কল করুন</div>';
-    return `<article class="card reveal">
-      <div class="thumb" data-open="${esc(p.id)}" role="button" aria-label="${esc(p.name)}">${mediaThumbHtml(p.thumb, p.name)}${p.featured ? '<span class="badge">বেস্ট সেলিং</span>' : ''}${saveBadge(p)}</div>
-      <div class="card-body">
-        <span class="card-cat">${esc(p.category)}</span>
-        <h3>${esc(p.name)}</h3>
-        <p class="desc">${esc(p.description || '')}</p>
-        ${priceHtml}
-        <button type="button" class="btn btn-orange btn-block" data-open="${esc(p.id)}">${price > 0 ? esc(settings.orderBtnText || 'অর্ডার করুন') : 'বিস্তারিত দেখুন'}</button>
-      </div></article>`;
-  }).join('');
-  document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openProduct(b.dataset.open));
-  watchReveal($('#grid'));
+  const grid = $('#grid');
+  grid.removeAttribute('aria-busy');
+  if (!list.length) { grid.innerHTML = '<div class="empty">কোনো কেক পাওয়া যায়নি।</div>'; return; }
+  grid.innerHTML = list.map(productCardHtml).join('');
+  bindCards(grid);
+  watchReveal(grid);
 }
 let searchT;
 $('#search').addEventListener('input', () => { renderGrid();
@@ -308,36 +375,24 @@ $('#search').addEventListener('input', () => { renderGrid();
 });
 function renderFeatured() {
   const list = products.filter(p => p.featured);
-  const wrap = $('#featuredWrap');
-  if (!wrap || list.length < 2 || settings.showTopSelling === false) return;
-  wrap.hidden = false;
-  $('#featuredRow').innerHTML = list.map(p => {
-    const price = startPrice(p);
-    const reg = firstRegular(p);
-    return `<article class="feat-card">
-      <span class="thumb" style="display:block" data-open="${esc(p.id)}" role="button" aria-label="${esc(p.name)}">${mediaThumbHtml(p.thumb, p.name)}${saveBadge(p)}</span>
-      <span class="feat-body"><span><b>${esc(p.name)}</b><span>${esc(p.category)}</span></span>
-      <span class="feat-price">${price > 0 ? (reg ? `<s>${taka(reg)}</s>` : '') + taka(price) : 'কল করুন'}</span></span>
-      <button type="button" class="btn btn-dark" data-open="${esc(p.id)}">${esc(settings.orderBtnText || 'অর্ডার করুন')}</button></article>`;
-  }).join('');
-  document.querySelectorAll('#featuredRow [data-open]').forEach(b => b.onclick = () => openProduct(b.dataset.open));
+  const sec = $('#topSelling');
+  if (!sec) return;
+  if (!list.length || settings.showTopSelling === false) { sec.hidden = true; return; }
+  sec.hidden = false;
+  const row = $('#featuredRow');
+  row.innerHTML = list.map(productCardHtml).join('');
+  bindCards(row);
+  watchReveal(row);
 }
 function renderOffers() {
   const list = products.filter(p => bestSave(p));
   const sec = $('#offers');
   if (!sec || !list.length || settings.showOffers === false) return;
   sec.hidden = false;
-  $('#offerGrid').innerHTML = list.map(p => {
-    const price = startPrice(p), reg = firstRegular(p);
-    return `<article class="card reveal">
-      <div class="thumb" data-open="${esc(p.id)}" role="button" aria-label="${esc(p.name)}">${mediaThumbHtml(p.thumb, p.name)}${saveBadge(p)}</div>
-      <div class="card-body"><span class="card-cat">${esc(p.category)}</span><h3>${esc(p.name)}</h3>
-      <p class="desc">${esc(p.description || '')}</p>
-      <div class="price"><span class="from">শুরু </span>${reg ? `<s>${taka(reg)}</s>` : ''}${taka(price)}</div>
-      <button type="button" class="btn btn-dark btn-block" data-open="${esc(p.id)}">${esc(settings.orderBtnText || 'অর্ডার করুন')}</button></div></article>`;
-  }).join('');
-  document.querySelectorAll('#offerGrid [data-open]').forEach(b => b.onclick = () => openProduct(b.dataset.open));
-  watchReveal($('#offerGrid'));
+  const grid = $('#offerGrid');
+  grid.innerHTML = list.map(productCardHtml).join('');
+  bindCards(grid);
+  watchReveal(grid);
 }
 function dragScroll(el) {
   if (!el) return;
@@ -351,11 +406,10 @@ function dragScroll(el) {
       el.addEventListener('click', kill, { capture: true, once: true }); } });
 }
 dragScroll($('#chips'));
-dragScroll($('#featuredRow'));
-const featStep = () => { const r = $('#featuredRow'); if (r) r.scrollBy({ left: Math.min(360, r.clientWidth * 0.85), behavior: reducedMotion ? 'auto' : 'smooth' }); };
-const fp = $('#featPrev'), fn = $('#featNext');
-if (fp) fp.onclick = () => { const r = $('#featuredRow'); r.scrollBy({ left: -Math.min(360, r.clientWidth * 0.85), behavior: reducedMotion ? 'auto' : 'smooth' }); };
-if (fn) fn.onclick = featStep;
+const catStep = dir => { const r = $('#catCarousel'); if (r) r.scrollBy({ left: dir * Math.max(220, r.clientWidth * 0.8), behavior: reducedMotion ? 'auto' : 'smooth' }); };
+const cp = $('#catPrev'), cn = $('#catNext');
+if (cp) cp.onclick = () => catStep(-1);
+if (cn) cn.onclick = () => catStep(1);
 // slide-in menu
 function openMenu() { $('#menuDrawer').classList.add('open'); $('#menuBackdrop').classList.add('open');
   $('#menuBtn').setAttribute('aria-expanded', 'true'); document.body.style.overflow = 'hidden'; }
@@ -1011,6 +1065,7 @@ function openCustomiser() {
     ${section('Hero Banners', '<div id="custSlides"></div><button type="button" class="btn btn-outline btn-sm" id="custAddSlide">+ আরেকটা ব্যানার</button>')}
     ${section('Homepage Text &amp; Sections',
       field('বড় হেডলাইন', 'heroHeadline') + area('হেডলাইনের নিচের লেখা', 'heroSubtext') +
+      field('Featured Categories Title', 'featuredCategoriesTitle') + field('Top Selling Title', 'topSellingTitle') +
       check('সবচেয়ে বেশি বিক্রিত কেক', 'showTopSelling') + check('অফারের কেক', 'showOffers') +
       check('কেক কোর্স', 'showCourse') + check('কাস্টমার রিভিউ', 'showReviews') + check('ব্লগ', 'showBlog'))}
     ${section('Buttons &amp; Labels',
@@ -1086,7 +1141,7 @@ function openCustomiser() {
     el.classList.remove('open');
     document.body.classList.remove('customising');
     setTimeout(() => el.remove(), 420);
-    if (discard) { applySettings(); renderChips(); renderGrid(); renderFeatured(); renderOffers(); }
+    if (discard) { applySettings(); renderChips(); renderFeaturedCategories(); renderGrid(); renderFeatured(); renderOffers(); }
   };
   $('#custClose').onclick = () => close(true);
   $('#custPublish').onclick = async () => {
@@ -1098,7 +1153,7 @@ function openCustomiser() {
     }).filter(x => x.q && x.a);
     const payload = {};
     ['shopName','logoUrl','faviconUrl','announcement','primaryColor','accentColor','checkoutColor',
-     'englishFont','baseFontSize','heroHeadline','heroSubtext','showTopSelling','showOffers','showCourse',
+     'englishFont','baseFontSize','heroHeadline','heroSubtext','featuredCategoriesTitle','topSellingTitle','showTopSelling','showOffers','showCourse',
      'showReviews','showBlog','orderBtnText','addCartText','buyNowText','whatsappBtnText','callBtnText',
      'checkoutBtnText','chatEnabled','chatName','chatGreeting','chatQuickAnswers','bannerSlides']
       .forEach(k => payload[k] = draft[k]);
@@ -1108,7 +1163,7 @@ function openCustomiser() {
       const data = await r.json();
       if (!r.ok) throw new Error(data.error || 'Publish হয়নি');
       settings = { ...settings, ...data };
-      applySettings(); renderChips(); renderGrid(); renderFeatured(); renderOffers();
+      applySettings(); renderChips(); renderFeaturedCategories(); renderGrid(); renderFeatured(); renderOffers();
       toast('Publish হয়েছে — সবাই এখন নতুনটা দেখবে');
       close(false);
     } catch (e) {

@@ -147,3 +147,7 @@ padding:14px 25px;border-radius:980px;font-weight:600;z-index:90;transition:tran
   .user-row .btn{flex:1}
   .row-item{gap:10px}
 }
+.lesson-row{border:1px solid #e8e2d8;border-radius:16px;padding:14px 16px;margin-bottom:12px;background:#fffdf9}
+.lesson-row .field{margin:10px 0}
+.enroll-trx{margin:8px 0;font-size:17px}
+.enroll-trx b{color:#1d7a44;letter-spacing:.03em}

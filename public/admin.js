@@ -90,13 +90,14 @@ const ICONS = {
   store: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/>',
   account: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/>',
   shop: '<path d="M4 10l1.5-6h13L20 10"/><path d="M4 10a2.8 2.8 0 0 0 5.6 0 2.8 2.8 0 0 0 5.6 0 2.8 2.8 0 0 0 4.8 2"/><path d="M5.5 13.5V20h13v-6.5"/>',
+  course: '<circle cx="12" cy="12" r="9"/><path d="M10 8.5v7l6-3.5z"/>',
   logout: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l5-5-5-5M15 12H3"/>'
 };
 const icon = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[k] || ''}</svg>`;
 const MENU = [
   ['theme', 'Customise theme'], ['dashboard', 'Dashboard'], ['products', 'Products'],
   ['offers', 'Product Offer Manager'], ['orders', 'Orders'], ['categories', 'Categories'],
-  ['coupons', 'Coupons'], ['reviews', 'Reviews'], ['blog', 'Blog'],
+  ['coupons', 'Coupons'], ['reviews', 'Reviews'], ['blog', 'Blog'], ['course', 'Course'],
   ['store', 'Store, Payment, SEO & Tracking'], ['account', 'Email & Password']
 ];
 function renderShell() {
@@ -141,7 +142,7 @@ function renderShell() {
   });
   ({ theme: renderTheme, dashboard: renderDashboard, products: renderProducts, offers: renderOffers,
      orders: renderOrders, categories: renderCategories, coupons: renderCoupons, reviews: renderReviews,
-     blog: renderBlog, store: renderStore, account: renderAccount })[tab]();
+     blog: renderBlog, course: renderCourse, store: renderStore, account: renderAccount })[tab]();
 }
 
 // ---------- dashboard ----------
@@ -955,3 +956,151 @@ async function renderAccount() {
 }
 
 boot();
+
+
+// ---------- recorded-video course ----------
+let courseData = null, enrollments = [], enrollQuery = '', lessonDraft = [];
+async function renderCourse() {
+  const data = await api('/api/admin/course');
+  courseData = data.course; enrollments = data.enrollments || [];
+  lessonDraft = JSON.parse(JSON.stringify(courseData.lessons || []));
+  const c = courseData;
+  const pending = enrollments.filter(e => e.status === 'pending').length;
+  $('#panel').innerHTML = `<h2>Course — রেকর্ডেড ভিডিও কোর্স</h2>
+  <p class="muted">স্টুডেন্টরা <b>/course</b> পেজ থেকে bKash-এ টাকা পাঠিয়ে TrxID দিয়ে ভর্তি হবে।
+  আপনি নিচে পেমেন্ট চেক করে <b>Approve</b> করলেই তাদের login-এ সব ভিডিও চালু হবে।
+  ${pending ? `<b style="color:#d95d0e">${pending}টি ভর্তি approve-এর অপেক্ষায় আছে।</b>` : ''}</p>
+  <form id="courseForm" class="card">
+    <h3>কোর্সের তথ্য</h3>
+    <div class="field"><label>কোর্সের নাম (Title)</label><input name="title" value="${esc(c.title)}" required></div>
+    <div class="field"><label>ছোট লাইন (Subtitle)</label><input name="subtitle" value="${esc(c.subtitle || '')}"></div>
+    <div class="field"><label>বিবরণ (Description)</label><textarea name="description" rows="4">${esc(c.description || '')}</textarea></div>
+    ${imgField('courseImage', c.image || '', 'কোর্সের ছবি (আপলোড বা লিংক)')}
+    <div class="field"><label>Preview ভিডিও লিংক (সবার জন্য ফ্রি, চাইলে খালি রাখুন)</label>
+      <input name="previewVideoUrl" value="${esc(c.previewVideoUrl || '')}" placeholder="YouTube / TikTok / Facebook / mp4 লিংক"></div>
+    <div style="display:flex;gap:14px;flex-wrap:wrap">
+      <div class="field" style="flex:1;min-width:150px"><label>দাম (টাকা)</label>
+        <input name="price" type="number" min="1" value="${esc(c.price)}" required></div>
+      <div class="field" style="flex:1;min-width:150px"><label>আগের দাম (অফার দেখাতে চাইলে)</label>
+        <input name="comparePrice" type="number" min="0" value="${esc(c.comparePrice || '')}" placeholder="খালি রাখলে অফার দেখাবে না"></div>
+    </div>
+    <p class="muted">পেমেন্ট নেওয়া হবে bKash নম্বরে: <b>${esc(data.bkashNumber)}</b>
+    (বদলাতে Store, Payment সেকশনে bKash নম্বর বসান)</p>
+    <label class="check"><input type="checkbox" name="active" ${c.active !== false ? 'checked' : ''}> কোর্সে ভর্তি চালু আছে</label>
+    <div class="field"><label>যা শিখবে (প্রতি লাইনে একটা)</label>
+      <textarea name="learn" rows="4">${esc((c.learn || []).join('\n'))}</textarea></div>
+    <h3>লেসন ভিডিও</h3>
+    <p class="muted">প্রতিটা লেসনে ভিডিও লিংক দিন (YouTube unlisted / TikTok / Facebook / mp4)।
+    <b>ফ্রি প্রিভিউ</b> দিলে ভর্তি ছাড়াই সবাই দেখতে পারবে, বাকিগুলো শুধু approve করা স্টুডেন্টরা দেখবে।</p>
+    <div id="lessonRows"></div>
+    <button type="button" class="btn btn-outline btn-sm" id="addLesson">+ আরেকটা লেসন</button>
+    <div id="courseMsg" style="margin-top:14px"></div>
+    <button class="btn btn-orange btn-block" type="submit" style="margin-top:10px">কোর্স সেভ করুন</button>
+  </form>
+  <div class="card" style="margin-top:20px">
+    <h3>স্টুডেন্ট ভর্তি (Enrollments)</h3>
+    <div class="search-row"><input id="enrollSearch" placeholder="নাম, মোবাইল বা TrxID দিয়ে খুঁজুন" value="${esc(enrollQuery)}">
+    <button type="button" class="btn btn-dark" id="enrollSearchBtn">খুঁজুন</button></div>
+    <div id="enrollList"></div>
+  </div>`;
+  bindImgUploads($('#panel'));
+  renderLessonRows();
+  renderEnrollments();
+  $('#addLesson').onclick = () => {
+    syncLessonDraft();
+    lessonDraft.push({ id: '', title: '', description: '', videoUrl: '', freePreview: false });
+    renderLessonRows();
+  };
+  $('#enrollSearchBtn').onclick = async () => {
+    enrollQuery = $('#enrollSearch').value.trim();
+    enrollments = await api('/api/admin/enrollments' + (enrollQuery ? '?q=' + encodeURIComponent(enrollQuery) : ''));
+    renderEnrollments();
+  };
+  $('#courseForm').onsubmit = async e => {
+    e.preventDefault();
+    syncLessonDraft();
+    const fd = new FormData(e.target);
+    try {
+      const out = await api('/api/admin/course', { method: 'PUT', body: JSON.stringify({
+        title: fd.get('title'), subtitle: fd.get('subtitle'), description: fd.get('description'),
+        image: document.getElementById('courseImage').value,
+        previewVideoUrl: fd.get('previewVideoUrl'),
+        price: Number(fd.get('price')), comparePrice: fd.get('comparePrice') === '' ? null : Number(fd.get('comparePrice')),
+        active: !!fd.get('active'),
+        learn: String(fd.get('learn') || '').split('\n').map(x => x.trim()).filter(Boolean),
+        lessons: lessonDraft
+      }) });
+      courseData = out.course;
+      toast('কোর্স সেভ হয়েছে, /course পেজে এখনই দেখাবে');
+      renderCourse();
+    } catch (err) { $('#courseMsg').innerHTML = `<div class="err">${esc(err.message)}</div>`; }
+  };
+}
+function syncLessonDraft() {
+  document.querySelectorAll('[data-lesson]').forEach(row => {
+    const i = +row.dataset.lesson;
+    if (!lessonDraft[i]) return;
+    lessonDraft[i].title = row.querySelector('[data-lf="title"]').value;
+    lessonDraft[i].description = row.querySelector('[data-lf="description"]').value;
+    lessonDraft[i].videoUrl = row.querySelector('[data-lf="videoUrl"]').value;
+    lessonDraft[i].freePreview = row.querySelector('[data-lf="freePreview"]').checked;
+  });
+}
+function renderLessonRows() {
+  const wrap = $('#lessonRows'); if (!wrap) return;
+  wrap.innerHTML = lessonDraft.map((l, i) => `<div class="lesson-row" data-lesson="${i}">
+    <div class="field"><label>লেসন ${i + 1} — নাম</label>
+      <input data-lf="title" value="${esc(l.title)}" placeholder="যেমন: স্পঞ্জ কেক বানানো"></div>
+    <div class="field"><label>ছোট বিবরণ (চাইলে)</label>
+      <input data-lf="description" value="${esc(l.description || '')}"></div>
+    <div class="field"><label>ভিডিও লিংক</label>
+      <input data-lf="videoUrl" value="${esc(l.videoUrl || '')}" placeholder="https://youtube.com/watch?v=…"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <label class="check"><input type="checkbox" data-lf="freePreview" ${l.freePreview ? 'checked' : ''}> ফ্রি প্রিভিউ (সবাই দেখতে পারবে)</label>
+      <span style="margin-left:auto;display:flex;gap:6px">
+        <button type="button" class="btn btn-outline btn-sm" data-lesson-move="-1" data-idx="${i}" ${i === 0 ? 'disabled' : ''}>উপরে</button>
+        <button type="button" class="btn btn-outline btn-sm" data-lesson-move="1" data-idx="${i}" ${i === lessonDraft.length - 1 ? 'disabled' : ''}>নিচে</button>
+        <button type="button" class="btn btn-outline btn-sm" data-lesson-del="${i}">বাদ দিন</button>
+      </span>
+    </div>
+  </div>`).join('') || '<p class="muted">এখনো লেসন নেই — "+ আরেকটা লেসন" চাপুন।</p>';
+  wrap.querySelectorAll('[data-lesson-del]').forEach(b => b.onclick = () => {
+    syncLessonDraft(); lessonDraft.splice(+b.dataset.lessonDel, 1); renderLessonRows();
+  });
+  wrap.querySelectorAll('[data-lesson-move]').forEach(b => b.onclick = () => {
+    syncLessonDraft();
+    const i = +b.dataset.idx, j = i + (+b.dataset.lessonMove);
+    [lessonDraft[i], lessonDraft[j]] = [lessonDraft[j], lessonDraft[i]];
+    renderLessonRows();
+  });
+}
+const ENROLL_STATUS = { pending: 'পেমেন্ট চেক বাকি', approved: 'চালু আছে', rejected: 'বাতিল করা হয়েছে', revoked: 'access বন্ধ' };
+function renderEnrollments() {
+  const wrap = $('#enrollList'); if (!wrap) return;
+  wrap.innerHTML = enrollments.map(e => `<div class="row-item"><div class="grow">
+    <b>${esc(e.name)}</b> <span class="pill ${e.status === 'pending' ? 'new' : e.status === 'approved' ? '' : 'off'}">${esc(ENROLL_STATUS[e.status] || e.status)}</span>
+    <div class="muted">মোবাইল (login): <b>${esc(e.mobile)}</b> • bKash থেকে: ${esc(e.bkashFrom)} • ${taka(e.amount)} • ${esc(fmtDate(e.createdAt))}</div>
+    <div class="enroll-trx">TrxID: <b>${esc(e.trxId)}</b>
+      <button type="button" class="btn btn-outline btn-sm" data-copy-trx="${esc(e.trxId)}">Copy</button></div>
+    <div class="actions">
+      ${e.status !== 'approved' ? `<button type="button" class="btn btn-orange btn-sm" data-enroll-status="approved" data-id="${esc(e.id)}">পেমেন্ট ঠিক আছে — Approve করুন</button>` : ''}
+      ${e.status === 'pending' ? `<button type="button" class="btn btn-outline btn-sm" data-enroll-status="rejected" data-id="${esc(e.id)}">Reject করুন</button>` : ''}
+      ${e.status === 'approved' ? `<button type="button" class="btn btn-outline btn-sm" data-enroll-status="revoked" data-id="${esc(e.id)}">access বন্ধ করুন</button>` : ''}
+      <a class="btn btn-outline btn-sm" href="tel:${esc(e.mobile)}">কল করুন</a>
+      <a class="btn btn-sm" target="_blank" rel="noopener" href="https://wa.me/880${esc(String(e.mobile).replace(/^0/, ''))}">WhatsApp</a>
+    </div>
+  </div></div>`).join('') || '<p class="muted">এখনো কেউ ভর্তি হয়নি।</p>';
+  wrap.querySelectorAll('[data-copy-trx]').forEach(b => b.onclick = async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copyTrx); toast('TrxID copy হয়েছে'); }
+    catch { toast(b.dataset.copyTrx); }
+  });
+  wrap.querySelectorAll('[data-enroll-status]').forEach(b => b.onclick = async () => {
+    try {
+      await api('/api/admin/enrollments/' + encodeURIComponent(b.dataset.id),
+        { method: 'PUT', body: JSON.stringify({ status: b.dataset.enrollStatus }) });
+      toast(b.dataset.enrollStatus === 'approved' ? 'Approve হয়েছে — স্টুডেন্টের কোর্স চালু'
+        : b.dataset.enrollStatus === 'rejected' ? 'ভর্তি বাতিল করা হয়েছে' : 'access বন্ধ করা হয়েছে');
+      renderCourse();
+    } catch (err) { toast(err.message); }
+  });
+}

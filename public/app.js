@@ -129,44 +129,12 @@ async function load() {
   renderGrid();
   renderFeatured();
   renderOffers();
-  renderLinktree();
   renderCartCount();
   watchReveal();
   const hash = location.hash || '';
   if (hash === '#cart') openCart();
   else if (hash === '#menu') openMenu();
   else if (hash.startsWith('#product=')) openProduct(decodeURIComponent(hash.slice(9)));
-}
-
-// ---------- link-tree: website + socials + WhatsApp/call in one place ----------
-const LT_ICONS = {
-  web: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20 15 15 0 0 1 0-20z"/></svg>',
-  fb: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M13.5 21v-7h2.4l.4-3h-2.8V9.1c0-.9.3-1.5 1.6-1.5h1.3V4.9c-.3 0-1.1-.1-2-.1-2 0-3.4 1.2-3.4 3.5V11H8.5v3H11v7h2.5z"/></svg>',
-  tt: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M16.6 3c.4 2.2 1.8 3.6 4 3.9v3c-1.6 0-3-.5-4-1.3v6.6a5.9 5.9 0 1 1-5.9-5.9c.3 0 .7 0 1 .1v3.1a2.8 2.8 0 1 0 1.9 2.7V3h3z"/></svg>',
-  ig: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.2" cy="6.8" r="1" fill="currentColor" stroke="none"/></svg>',
-  wa: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.2 14.2c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.4-.7-2.9-1.2-4.7-4.1-4.9-4.3-.1-.2-1.1-1.5-1.1-2.9s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.4 0 .6l-.4.6-.4.5c-.1.1-.3.3-.1.6.2.3.8 1.4 1.8 2.2 1.2 1.1 2.3 1.5 2.6 1.6.3.1.5.1.7-.1l1-1.2c.2-.3.4-.2.7-.1l2.1 1c.3.2.5.3.6.4 0 .1 0 .7-.2 1.3z"/></svg>',
-  call: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 2 .7 2.9a2 2 0 0 1-.5 2.1L8.1 10a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.9.5 2.9.7a2 2 0 0 1 1.6 1.9z"/></svg>',
-  arrow: '<svg class="lt-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="m9 5 7 7-7 7"/></svg>' };
-function linktreeHtml(compact, st) {
-  st = st || settings;
-  const phone = st.whatsapp || st.phone || '';
-  const web = st.websiteUrl || (location.origin + '/');
-  const btn = (cls, href, icon, title, sub, ext = true) => href
-    ? `<a class="lt-btn ${cls}" href="${esc(href)}"${ext ? ' target="_blank" rel="noopener"' : ''}>${icon}<span>${esc(title)}${sub ? `<small>${esc(sub)}</small>` : ''}</span>${LT_ICONS.arrow}</a>` : '';
-  return `<div class="linktree-card">${compact ? '' : `<h3>${esc(st.shopName || 'Unique Ghoor')} — সব লিংক এক জায়গায়</h3><p>কেক অর্ডার, ভিডিও আর অফার — যেখান থেকে খুশি ঘুরে আসুন</p>`}
-    ${btn('lt-web', web.replace(/\/?$/, '/') + '#shop', LT_ICONS.web, 'Website-এ কেক অর্ডার করুন', 'সব কেক, দাম ও অর্ডার এখানেই', false)}
-    ${btn('lt-fb', st.facebookUrl, LT_ICONS.fb, 'Facebook পেজ', 'ছবি, অফার ও আপডেট')}
-    ${btn('lt-tt', st.tiktokUrl, LT_ICONS.tt, 'TikTok', 'কেকের ভিডিও দেখুন')}
-    ${btn('lt-ig', st.instagramUrl, LT_ICONS.ig, 'Instagram', 'ছবি ও স্টোরি')}
-    ${phone ? btn('lt-wa', 'https://wa.me/' + waNumber(phone) + '?text=' + encodeURIComponent('আসসালামু আলাইকুম, কেক অর্ডার করতে চাই'), LT_ICONS.wa, 'WhatsApp-এ অর্ডার', phone) : ''}
-    ${phone ? btn('lt-call', 'tel:' + phone.replace(/\s/g, ''), LT_ICONS.call, 'কল করুন', phone, false) : ''}
-  </div>`;
-}
-function renderLinktree(st) {
-  const main = $('#linktree'), foot = $('#footLinktree'), menu = $('#menuLinktree');
-  if (main) main.innerHTML = linktreeHtml(false, st);
-  if (foot) foot.innerHTML = linktreeHtml(true, st);
-  if (menu) menu.innerHTML = linktreeHtml(true, st);
 }
 
 function renderReviews(list) {
@@ -282,7 +250,6 @@ function applySettings(preview) {
           <span class="banner-img"><img src="${esc(b.image || '/seed/birthday.svg')}" alt=""></span></a>`).join('');
     }
   }
-  renderLinktree(st);
 }
 function categories() {
   const fromAdmin = categoriesData.map(c => c.name).filter(Boolean);
@@ -1029,7 +996,8 @@ function openCustomiser() {
     ${section('Site Identity, Logo &amp; Favicon',
       field('দোকানের নাম', 'shopName') + imgField('Logo', 'logoUrl') + imgField('Favicon', 'faviconUrl') +
       field('উপরের ঘোষণা', 'announcement') + field('Website লিংক', 'websiteUrl') +
-      field('Facebook লিংক', 'facebookUrl') + field('TikTok লিংক', 'tiktokUrl') + field('Instagram লিংক', 'instagramUrl'), true)}
+      field('Facebook লিংক', 'facebookUrl') + field('TikTok লিংক', 'tiktokUrl') + field('Instagram লিংক', 'instagramUrl') +
+      field('Link Tree পেজের Title', 'linkTreeTitle') + field('Link Tree Tagline', 'linkTreeTagline'), true)}
     ${section('Colours',
       `<div class="grid2">${field('Primary color', 'primaryColor', 'color')}${field('Accent color', 'accentColor', 'color')}</div>
        <div class="field"><label>Checkout button রঙ</label><input data-cust="checkoutColor" type="color" value="${esc(draft.checkoutColor || '#e86a17')}"></div>`)}

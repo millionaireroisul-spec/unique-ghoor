@@ -707,15 +707,18 @@ async function renderStore() {
     </div>
   </div>
   <div class="card"><h3>Link-tree ও Social লিংক</h3>
-    <div class="help">হোমপেজ, মেনু আর ফুটারের বড় বাটনগুলোতে এই লিংকগুলো যাবে।</div>
+    <div class="help">আলাদা <b>Link Tree</b> পেজে (<b>/link-tree</b>) এই লিংকগুলো বড় বাটন হিসেবে যাবে — সবার আগে Website।</div>
     <div class="grid2">
       <div class="field"><label>Website লিংক</label><input name="websiteUrl" value="${esc(s.websiteUrl || 'https://uniqueghoor.onrender.com/')}"></div>
       <div class="field"><label>Facebook লিংক</label><input name="facebookUrl" value="${esc(s.facebookUrl || '')}"></div>
       <div class="field"><label>TikTok লিংক</label><input name="tiktokUrl" value="${esc(s.tiktokUrl || '')}"></div>
       <div class="field"><label>Instagram লিংক</label><input name="instagramUrl" value="${esc(s.instagramUrl || '')}"></div>
+      <div class="field"><label>Link Tree পেজের Title</label><input name="linkTreeTitle" value="${esc(s.linkTreeTitle || 'Link Tree')}"></div>
+      <div class="field"><label>Link Tree Tagline</label><input name="linkTreeTagline" value="${esc(s.linkTreeTagline || '')}"></div>
     </div>
   </div>
   <div class="card"><h3>SEO (Google-এ দেখানোর জন্য)</h3>
+    <div class="help">Google Search Console verification (meta tag + HTML file) ওয়েবসাইটে বসানো আছে — ওটা মুছবেন না, মুছলে Google-এর মালিকানা যাচাই বাতিল হয়ে যাবে।</div>
     <div class="field"><label>SEO Title</label><input name="seoTitle" value="${esc(s.seoTitle || '')}" placeholder="Unique Ghoor — সাভারে কেক অর্ডার ও হোম ডেলিভারি"></div>
     <div class="field"><label>SEO Description</label><textarea name="seoDescription" rows="2" placeholder="জন্মদিনের কেক, চকলেট, ভ্যানিলা, রেড ভেলভেট — সাভারে হোম ডেলিভারি, ক্যাশ অন ডেলিভারি।">${esc(s.seoDescription || '')}</textarea></div>
   </div>
@@ -790,7 +793,7 @@ async function renderStore() {
     const payload = {};
     ['shopName','address','phone','whatsapp','deliveryAreas','bkashNumber','bkashInstructions',
      'seoTitle','seoDescription','fbPixelId','ga4Id','gtmId','tiktokPixelId','metaTestEventCode',
-     'websiteUrl','facebookUrl','tiktokUrl','instagramUrl']
+     'websiteUrl','facebookUrl','tiktokUrl','instagramUrl','linkTreeTitle','linkTreeTagline']
       .forEach(k => payload[k] = fd.get(k));
     payload.deliveryCharge = fd.get('deliveryCharge');
     payload.freeDeliveryMin = fd.get('freeDeliveryMin');

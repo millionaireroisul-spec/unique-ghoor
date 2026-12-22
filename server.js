@@ -125,7 +125,23 @@ function missingSeeds(existing) {
 }
 
 // ---------- store ----------
-let state = { products: [], orders: [], settings: { ...DEFAULT_SETTINGS }, categories: [], coupons: [], reviews: [], blogs: [], adminUsers: [] };
+const DEFAULT_COURSE = {
+  title: 'কেক বানানোর রেকর্ডেড ভিডিও কোর্স',
+  subtitle: 'ঘরে বসে নিজের গতিতে শিখুন — ভিডিও দেখে ধাপে ধাপে কেক বানান',
+  description: 'এই কোর্সে রেকর্ডেড ভিডিওতে ধাপে ধাপে কেক বানানো শেখানো হবে — স্পঞ্জ তৈরি, ক্রিম বানানো, ফ্রস্টিং আর ডেকোরেশন। ভর্তি হয়ে পেমেন্ট নিশ্চিত হলে আপনার মোবাইল নম্বর আর password দিয়ে login করে সব ভিডিও দেখতে পারবেন, নিজের সময়মতো বারবার।',
+  image: '/seed/course.svg', previewVideoUrl: '',
+  price: 3500, comparePrice: null, active: true,
+  learn: ['নরম স্পঞ্জ কেক বানানো', 'হুইপড ক্রিম ও ফ্রস্টিং', 'কেক ডেকোরেশন ও পাইপিং', 'জন্মদিনের কেক সাজানো'],
+  lessons: [
+    { id: 'lesson-1', title: 'কোর্স পরিচিতি ও প্রয়োজনীয় জিনিসপত্র', description: '', videoUrl: '', freePreview: true },
+    { id: 'lesson-2', title: 'স্পঞ্জ কেক বানানো', description: '', videoUrl: '', freePreview: false },
+    { id: 'lesson-3', title: 'ক্রিম বানানো ও ফ্রস্টিং', description: '', videoUrl: '', freePreview: false },
+    { id: 'lesson-4', title: 'ডেকোরেশন ও পাইপিং', description: '', videoUrl: '', freePreview: false }
+  ],
+  updatedAt: ''
+};
+let state = { products: [], orders: [], settings: { ...DEFAULT_SETTINGS }, categories: [], coupons: [], reviews: [], blogs: [], adminUsers: [],
+  course: JSON.parse(JSON.stringify(DEFAULT_COURSE)), enrollments: [] };
 let pool = null;
 
 // One-time: WhatsApp moved to 01313849857 (2026-12-22). Call phone and bKash stay as set.
@@ -156,7 +172,9 @@ async function initStore() {
     }
     if (migrateWhatsappNumber() || !s.rows.length) await persistSettings();
     const cols = await pool.query('SELECT name, data FROM unique_ghoor_collections');
-    for (const row of cols.rows) if (['categories', 'coupons', 'reviews', 'blogs', 'adminUsers'].includes(row.name)) state[row.name] = row.data || [];
+    for (const row of cols.rows) if (['categories', 'coupons', 'reviews', 'blogs', 'adminUsers', 'enrollments'].includes(row.name)) state[row.name] = row.data || [];
+    const courseRow = cols.rows.find(r => r.name === 'course');
+    if (courseRow && courseRow.data) state.course = { ...JSON.parse(JSON.stringify(DEFAULT_COURSE)), ...courseRow.data };
     if (!state.categories.length) { state.categories = JSON.parse(JSON.stringify(DEFAULT_CATEGORIES)); await persistCollection('categories'); }
   } else {
     if (fs.existsSync(DATA_FILE)) {
@@ -170,6 +188,8 @@ async function initStore() {
         state.reviews = raw.reviews || [];
         state.blogs = raw.blogs || [];
         state.adminUsers = raw.adminUsers || [];
+        state.enrollments = raw.enrollments || [];
+        if (raw.course) state.course = { ...JSON.parse(JSON.stringify(DEFAULT_COURSE)), ...raw.course };
       } catch (e) { console.error('data file read failed, starting fresh', e.message); }
     }
     migrateWhatsappNumber();
@@ -360,6 +380,83 @@ function normalizeMobile(v) {
   return /^01[3-9]\d{8}$/.test(s) ? s : null;
 }
 
+// ---------- recorded-video course ----------
+function courseBkashNumber() { return clean(state.settings.bkashNumber, 20) || state.settings.phone || '01796114166'; }
+function publicCourse() {
+  const c = state.course;
+  return { title: c.title, subtitle: c.subtitle, description: c.description, image: c.image,
+    previewVideoUrl: c.previewVideoUrl || '', price: c.price,
+    comparePrice: c.comparePrice && c.comparePrice > c.price ? c.comparePrice : null,
+    active: c.active !== false, learn: c.learn || [],
+    bkashNumber: courseBkashNumber(),
+    lessons: (c.lessons || []).map(l => ({ id: l.id, title: l.title, description: l.description || '',
+      freePreview: !!l.freePreview,
+      ...(l.freePreview && l.videoUrl ? { videoUrl: l.videoUrl } : {}) })) };
+}
+function validateCourse(input) {
+  const title = clean(input.title, 160);
+  if (!title) throw Object.assign(new Error('কোর্সের নাম (title) দিন'), { code: 400 });
+  const price = Math.round(num(input.price));
+  if (!Number.isFinite(price) || price <= 0) throw Object.assign(new Error('কোর্সের দাম ঠিক করে দিন'), { code: 400 });
+  let comparePrice = input.comparePrice == null || input.comparePrice === '' ? null : Math.round(num(input.comparePrice));
+  if (!Number.isFinite(comparePrice) || comparePrice <= price) comparePrice = null;
+  const image = clean(input.image, 400000) || '/seed/course.svg';
+  if (!image.startsWith('/seed/') && !/^https:\/\//.test(image) && !image.startsWith('data:image/'))
+    throw Object.assign(new Error('কোর্সের ছবির লিংক ঠিক নেই'), { code: 400 });
+  const videoOk = v => !v || /^https:\/\//.test(v);
+  const previewVideoUrl = clean(input.previewVideoUrl, 500);
+  if (!videoOk(previewVideoUrl)) throw Object.assign(new Error('Preview ভিডিওর লিংক https:// দিয়ে শুরু হতে হবে'), { code: 400 });
+  const lessonsIn = Array.isArray(input.lessons) ? input.lessons.slice(0, 60) : [];
+  const lessons = [];
+  for (const l of lessonsIn) {
+    const lt = clean(l.title, 160);
+    if (!lt) continue;
+    const videoUrl = clean(l.videoUrl, 500);
+    if (!videoOk(videoUrl)) throw Object.assign(new Error('"' + lt + '" লেসনের ভিডিও লিংক https:// দিয়ে শুরু হতে হবে'), { code: 400 });
+    lessons.push({ id: clean(l.id, 60) || 'lesson-' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'),
+      title: lt, description: clean(l.description, 1000), videoUrl, freePreview: !!l.freePreview });
+  }
+  return { title, subtitle: clean(input.subtitle, 300), description: clean(input.description, 4000),
+    image, previewVideoUrl, price, comparePrice, active: input.active !== false,
+    learn: (Array.isArray(input.learn) ? input.learn : []).map(x => clean(x, 160)).filter(Boolean).slice(0, 20),
+    lessons, updatedAt: new Date().toISOString() };
+}
+function studentKey(enr) {
+  return crypto.createHash('sha256')
+    .update('ug-student|' + (authSecret() || 'course') + '|' + enr.mobile + '|' + enr.passwordHash).digest();
+}
+function studentToken(enr) {
+  const exp = Date.now() + 30 * 24 * 3600 * 1000;
+  const sig = crypto.createHmac('sha256', studentKey(enr)).update(exp + '.' + enr.mobile).digest('hex');
+  return exp + '.' + enr.mobile + '.' + sig;
+}
+function currentStudent(req) {
+  const m = (req.headers.cookie || '').match(/(?:^|;\s*)ug_student=([^;]+)/);
+  if (!m) return null;
+  const parts = decodeURIComponent(m[1]).split('.');
+  if (parts.length !== 3) return null;
+  const [exp, mobile, sig] = parts;
+  if (!exp || Number(exp) < Date.now()) return null;
+  const enr = state.enrollments.find(e => e.mobile === mobile);
+  if (!enr) return null;
+  const expect = crypto.createHmac('sha256', studentKey(enr)).update(exp + '.' + mobile).digest('hex');
+  const a = Buffer.from(sig), b = Buffer.from(expect);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  return enr;
+}
+function studentView(enr) {
+  const approved = enr.status === 'approved';
+  return { name: enr.name, mobile: enr.mobile, status: enr.status,
+    courseTitle: state.course.title,
+    lessons: (state.course.lessons || []).map(l => ({ id: l.id, title: l.title,
+      description: l.description || '', freePreview: !!l.freePreview,
+      ...((approved || l.freePreview) && l.videoUrl ? { videoUrl: l.videoUrl } : {}) })) };
+}
+function publicEnrollment(e) {
+  return { id: e.id, name: e.name, mobile: e.mobile, bkashFrom: e.bkashFrom, trxId: e.trxId,
+    amount: e.amount, status: e.status, createdAt: e.createdAt, updatedAt: e.updatedAt || '' };
+}
+
 // ---------- coupons + tracking ----------
 function couponDiscount(coupon, subtotal) {
   if (!coupon || !coupon.active) return { error: 'কুপনটি চালু নেই' };
@@ -444,10 +541,11 @@ function chatAnswer(message) {
       (has('slice', 'স্লাইস') && p.category === 'স্লাইস কেক');
   });
   if (has('course', 'কোর্স', 'শিখ')) {
-    const c = state.products.find(p => p.id === 'cake-course');
-    return { reply: 'কেক বানানোর কোর্সে সরাসরি হাতে-কলমে স্পঞ্জ, ক্রিম আর ডেকোরেশন শেখানো হয়। ' +
-      'বিস্তারিত আর ভর্তির জন্য কল করুন ' + st.phone + ' অথবা WhatsApp করুন।' +
-      (c ? '' : ''), whatsapp: wa };
+    const c = state.course;
+    return { reply: c.title + ' — রেকর্ডেড ভিডিওতে ঘরে বসে শিখুন। দাম ' + c.price + ' টাকা। ' +
+      'ভর্তি হতে ওয়েবসাইটের Course পেজে যান (/course): bKash-এ টাকা পাঠিয়ে TrxID দিন, ' +
+      'আমরা পেমেন্ট চেক করে approve করলেই আপনার মোবাইল নম্বর + password দিয়ে login করে ভিডিও চালু হয়ে যাবে। ' +
+      'প্রশ্ন থাকলে WhatsApp করুন।', whatsapp: wa };
   }
   if (has('delivery charge', 'ডেলিভারি চার্জ', 'ডেলিভারি খরচ', 'charge কত', 'চার্জ কত')) {
     const free = Number(st.freeDeliveryMin) || 0;
@@ -600,6 +698,61 @@ async function handleApi(req, res, url) {
       return sendJson(res, 200, chatAnswer(clean(body.message, 500)));
     }
 
+    // ----- recorded-video course (public + student) -----
+    if (req.method === 'GET' && pathName === '/api/course') return sendJson(res, 200, publicCourse());
+    if (req.method === 'POST' && pathName === '/api/course/enroll') {
+      if (rateLimited('enroll:' + ip, 10, 10 * 60 * 1000)) return sendJson(res, 429, { error: 'অনেকবার চেষ্টা হয়েছে, একটু পরে আবার করুন' });
+      if (state.course.active === false) return sendJson(res, 400, { error: 'কোর্সে ভর্তি এখন বন্ধ আছে। WhatsApp-এ খবর নিন।' });
+      const body = await readBody(req);
+      const name = clean(body.name, 100);
+      const mobile = normalizeMobile(body.mobile);
+      const bkashFrom = normalizeMobile(body.bkashFrom);
+      const trxId = clean(body.trxId, 40).toUpperCase().replace(/\s+/g, '');
+      const password = String(body.password || '');
+      if (!name) return sendJson(res, 400, { error: 'আপনার নাম দিন' });
+      if (!mobile) return sendJson(res, 400, { error: 'সঠিক মোবাইল নম্বর দিন (01 দিয়ে শুরু, ১১ ডিজিট) — এই নম্বর দিয়েই login করবেন' });
+      if (password.length < 6) return sendJson(res, 400, { error: 'Password কমপক্ষে 6 অক্ষরের দিন — login-এর সময় লাগবে, মনে রাখুন' });
+      if (!bkashFrom) return sendJson(res, 400, { error: 'যে bKash নম্বর থেকে টাকা পাঠিয়েছেন সেটা ঠিক করে দিন' });
+      if (!/^[A-Z0-9]{6,30}$/.test(trxId)) return sendJson(res, 400, { error: 'bKash TrxID ঠিক করে দিন (টাকা পাঠানোর পর SMS/app-এ পাবেন)' });
+      if (state.enrollments.some(e => e.trxId === trxId))
+        return sendJson(res, 400, { error: 'এই TrxID দিয়ে আগেই ভর্তি করা হয়েছে। সমস্যা হলে WhatsApp করুন।' });
+      const existing = state.enrollments.find(e => e.mobile === mobile);
+      if (existing && existing.status === 'approved')
+        return sendJson(res, 400, { error: 'এই মোবাইল নম্বরে কোর্স আগেই চালু আছে — login করুন।' });
+      if (existing && existing.status === 'pending')
+        return sendJson(res, 400, { error: 'এই মোবাইল নম্বরে ভর্তি আগেই জমা হয়েছে, পেমেন্ট চেক হচ্ছে। login করে অবস্থা দেখুন।' });
+      const now = new Date().toISOString();
+      const enr = existing || { id: 'enr-' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'), createdAt: now };
+      Object.assign(enr, { name, mobile, bkashFrom, trxId, amount: state.course.price,
+        passwordHash: hashPassword(password), status: 'pending', updatedAt: now });
+      if (!existing) state.enrollments.unshift(enr);
+      await persistCollection('enrollments');
+      res.writeHead(201, { 'Content-Type': 'application/json; charset=utf-8',
+        'Set-Cookie': 'ug_student=' + encodeURIComponent(studentToken(enr)) + '; HttpOnly; Path=/; Max-Age=2592000; SameSite=Lax' });
+      return res.end(JSON.stringify({ ok: true, status: 'pending', amount: enr.amount,
+        message: 'ভর্তি জমা হয়েছে। আমরা bKash পেমেন্ট চেক করে approve করলেই কোর্স চালু হয়ে যাবে। তখন আপনার মোবাইল নম্বর আর password দিয়ে login করে ভিডিও দেখতে পারবেন।' }));
+    }
+    if (req.method === 'POST' && pathName === '/api/course/login') {
+      if (rateLimited('student-login:' + ip, 15, 10 * 60 * 1000)) return sendJson(res, 429, { error: 'অনেকবার ভুল চেষ্টা, ১০ মিনিট পরে আবার করুন' });
+      const body = await readBody(req);
+      const mobile = normalizeMobile(body.mobile);
+      const enr = mobile ? state.enrollments.find(e => e.mobile === mobile) : null;
+      if (!enr || !verifyHash(body.password, enr.passwordHash))
+        return sendJson(res, 401, { error: 'মোবাইল নম্বর বা password ঠিক নেই' });
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8',
+        'Set-Cookie': 'ug_student=' + encodeURIComponent(studentToken(enr)) + '; HttpOnly; Path=/; Max-Age=2592000; SameSite=Lax' });
+      return res.end(JSON.stringify({ ok: true, ...studentView(enr) }));
+    }
+    if (req.method === 'POST' && pathName === '/api/course/logout') {
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Set-Cookie': 'ug_student=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax' });
+      return res.end(JSON.stringify({ ok: true }));
+    }
+    if (req.method === 'GET' && pathName === '/api/course/me') {
+      const enr = currentStudent(req);
+      if (!enr) return sendJson(res, 401, { error: 'Login দরকার' });
+      return sendJson(res, 200, studentView(enr));
+    }
+
     // ----- admin -----
     if (pathName.startsWith('/api/admin/')) {
       if (req.method === 'POST' && pathName === '/api/admin/login') {
@@ -701,6 +854,8 @@ async function handleApi(req, res, url) {
           pendingOrders: state.orders.filter(o => o.status === 'new').length,
           totalSales: state.orders.filter(o => ['confirmed', 'making', 'delivered'].includes(o.status)).reduce((s, o) => s + o.total, 0),
           productCount: state.products.length,
+          pendingEnrollments: state.enrollments.filter(e => e.status === 'pending').length,
+          approvedStudents: state.enrollments.filter(e => e.status === 'approved').length,
           orderCount: state.orders.length,
           latestOrders: state.orders.slice(0, 8)
         });
@@ -881,6 +1036,37 @@ async function handleApi(req, res, url) {
         }
         return sendJson(res, 200, { ok: true, changed, products: state.products });
       }
+      // recorded-video course: content + enrollments (owner + admin/worker)
+      if (req.method === 'GET' && pathName === '/api/admin/course')
+        return sendJson(res, 200, { course: state.course, bkashNumber: courseBkashNumber(),
+          enrollments: state.enrollments.map(publicEnrollment) });
+      if (req.method === 'PUT' && pathName === '/api/admin/course') {
+        try { state.course = validateCourse(await readBody(req)); }
+        catch (e) { return sendJson(res, e.code || 500, { error: e.message }); }
+        await persistCollection('course');
+        return sendJson(res, 200, { course: state.course });
+      }
+      if (req.method === 'GET' && pathName === '/api/admin/enrollments') {
+        const q = (url.searchParams.get('q') || '').toLowerCase();
+        const status = url.searchParams.get('status');
+        let list = state.enrollments;
+        if (status) list = list.filter(e => e.status === status);
+        if (q) list = list.filter(e => (e.name + ' ' + e.mobile + ' ' + e.trxId).toLowerCase().includes(q));
+        return sendJson(res, 200, list.map(publicEnrollment));
+      }
+      const enrMatch = pathName.match(/^\/api\/admin\/enrollments\/([^/]+)$/);
+      if (enrMatch && req.method === 'PUT') {
+        const enr = state.enrollments.find(e => e.id === decodeURIComponent(enrMatch[1]));
+        if (!enr) return sendJson(res, 404, { error: 'ভর্তির তথ্য পাওয়া যায়নি' });
+        const body = await readBody(req);
+        if (!['pending', 'approved', 'rejected', 'revoked'].includes(body.status))
+          return sendJson(res, 400, { error: 'ভুল status' });
+        enr.status = body.status;
+        enr.updatedAt = new Date().toISOString();
+        enr.reviewedBy = me.email || me.role;
+        await persistCollection('enrollments');
+        return sendJson(res, 200, publicEnrollment(enr));
+      }
       // generic collections CRUD: categories / coupons / reviews / blogs
       const colMatch = pathName.match(/^\/api\/admin\/(categories|coupons|reviews|blogs)(?:\/([^/]+))?$/);
       if (colMatch) {
@@ -979,7 +1165,7 @@ function productStartPrice(p) {
   const ps = (p.sizes || []).map(x => x.price).filter(x => x > 0);
   return ps.length ? Math.min(...ps) : 0;
 }
-const SEO_CACHE = '20261222batch6';
+const SEO_CACHE = '20261222batch8';
 const DEFAULT_SEO_TITLE = 'Unique Ghoor | সাভারে কেক অর্ডার — Birthday Cake Home Delivery in Savar';
 const DEFAULT_SEO_DESC = 'Unique Ghoor সাভারের কেকের দোকান — জন্মদিনের কাস্টম কেক, চকলেট, ভ্যানিলা, রেড ভেলভেট, রসমালাই ও স্লাইস কেক। হাফ পাউন্ড ৳200, ১ পাউন্ড ৳400, ২ পাউন্ড ৳800। সাভারে হোম ডেলিভারি, ক্যাশ অন ডেলিভারি। Roisul Group Of Industry-এর প্রতিষ্ঠান।';
 function intlPhone(v) {
@@ -1117,7 +1303,7 @@ function seoProductsHtml(req) {
 }
 function serveRobots(req, res) {
   res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' });
-  res.end('User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\n\nSitemap: ' + siteBase(req) + '/sitemap.xml\n');
+  res.end('User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nDisallow: /course/my\nDisallow: /course/login\n\nSitemap: ' + siteBase(req) + '/sitemap.xml\n');
 }
 function serveSitemap(req, res) {
   const base = siteBase(req);
@@ -1126,6 +1312,9 @@ function serveSitemap(req, res) {
     { loc: base + '/', pri: '1.0', freq: 'daily', mod: today },
     { loc: base + '/link-tree', pri: '0.9', freq: 'weekly', mod: today }
   ];
+  if (state.course.active !== false)
+    urls.push({ loc: base + '/course', pri: '0.9', freq: 'weekly',
+      mod: String(state.course.updatedAt || today).slice(0, 10) });
   for (const x of state.products.filter(y => y.available))
     urls.push({ loc: productUrl(base, x), pri: '0.9', freq: 'weekly',
       mod: String(x.updatedAt || today).slice(0, 10) });
@@ -1167,7 +1356,7 @@ function seoPageShell(req, o) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escHtml(o.title)}</title>
 <meta name="description" content="${escHtml(o.desc)}">
-<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1">
+<meta name="robots" content="${escHtml(o.robots || 'index,follow,max-image-preview:large,max-snippet:-1')}">
 <meta name="theme-color" content="${escHtml(st.primaryColor || '#14532d')}">
 <meta name="geo.placename" content="Savar, Dhaka, Bangladesh">
 <link rel="canonical" href="${escHtml(o.canonical)}">
@@ -1194,7 +1383,7 @@ function seoPageShell(req, o) {
 <header class="seo-head"><div class="wrap seo-head-in">
   <a class="logo" href="/" aria-label="${escHtml(shop)}"><img src="${escHtml(st.logoUrl || '/logo.png')}" alt="${escHtml(shop)} logo"></a>
   <a class="brand" href="/">${escHtml(shop)}<small>কেক অর্ডার · সাভার</small></a>
-  <nav class="seo-head-links"><a href="/#shop">সব কেক</a><a href="/link-tree">Link Tree</a><a href="tel:${escHtml(st.phone || '')}">কল করুন</a></nav>
+  <nav class="seo-head-links"><a href="/#shop">সব কেক</a><a href="/course">কেক কোর্স</a><a href="/link-tree">Link Tree</a><a href="tel:${escHtml(st.phone || '')}">কল করুন</a></nav>
 </div></header>
 <main class="wrap seo-page">
 ${o.body}
@@ -1210,11 +1399,13 @@ ${o.body}
     <div><h4>আমাদের কেক</h4><div class="foot-social">
       ${state.products.filter(x => x.available).map(x =>
         `<a class="social-btn" href="/product/${encodeURIComponent(x.id)}">${escHtml(x.name)}</a>`).join('\n      ')}
+      <a class="social-btn" href="/course">কেক কোর্স</a>
       <a class="social-btn" href="/link-tree">Link Tree</a>
     </div></div>
   </div>
   <div class="copy">© ${escHtml(shop)} · সাভার</div>
 </div></footer>
+${o.script || ''}
 </body>
 </html>`;
 }
@@ -1305,6 +1496,235 @@ function serveBlogPage(req, res, id) {
     imageAlt: b.title, ogType: 'article', graph, body }));
 }
 
+// ---------- recorded-video course pages ----------
+function videoEmbedHtml(src, title) {
+  if (!src) return '';
+  let m;
+  let embed = '';
+  if ((m = src.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{6,})/)))
+    embed = 'https://www.youtube.com/embed/' + m[1];
+  else if ((m = src.match(/tiktok\.com\/@[^/]+\/video\/(\d+)/)))
+    embed = 'https://www.tiktok.com/embed/v2/' + m[1];
+  else if (/facebook\.com|fb\.watch/.test(src))
+    embed = 'https://www.facebook.com/plugins/video.php?href=' + encodeURIComponent(src) + '&show_text=false';
+  if (embed) return `<div class="course-video"><iframe src="${escHtml(embed)}" title="${escHtml(title || 'ভিডিও')}" loading="lazy" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`;
+  if (/\.mp4($|\?)/i.test(src))
+    return `<div class="course-video"><video controls preload="metadata" src="${escHtml(src)}"></video></div>`;
+  return `<p><a class="btn btn-outline" href="${escHtml(src)}" target="_blank" rel="noopener">ভিডিও দেখুন</a></p>`;
+}
+function courseTrackingScript() {
+  const st = state.settings;
+  const ids = { fb: st.fbPixelId || '', ga4: st.ga4Id || '', gtm: st.gtmId || '', tt: st.tiktokPixelId || '' };
+  if (!ids.fb && !ids.ga4 && !ids.gtm && !ids.tt) return '';
+  return `<script>
+window.__ugTrackIds=${JSON.stringify(ids).replace(/</g, '\\u003c')};
+(function(){var ids=window.__ugTrackIds;
+function load(src){var e=document.createElement('script');e.async=true;e.src=src;document.head.appendChild(e);}
+if(ids.fb){window.fbq=window.fbq||function(){(window.fbq.queue=window.fbq.queue||[]).push(arguments);};
+load('https://connect.facebook.net/en_US/fbevents.js');fbq('init',ids.fb);fbq('track','PageView');}
+if(ids.gtm){window.dataLayer=window.dataLayer||[];window.dataLayer.push({'gtm.start':Date.now(),event:'gtm.js'});
+load('https://www.googletagmanager.com/gtm.js?id='+encodeURIComponent(ids.gtm));}
+if(ids.ga4){window.dataLayer=window.dataLayer||[];window.gtag=window.gtag||function(){window.dataLayer.push(arguments);};
+load('https://www.googletagmanager.com/gtag/js?id='+encodeURIComponent(ids.ga4));gtag('js',new Date());gtag('config',ids.ga4);}
+if(ids.tt){window.ttq=window.ttq||[];load('https://analytics.tiktok.com/i18n/pixel/events.js?sdkid='+encodeURIComponent(ids.tt)+'&lib=ttq');ttq.push(['page']);}
+window.ugPurchase=function(value,id){try{
+if(window.fbq)fbq('track','Purchase',{currency:'BDT',value:value,content_ids:['cake-course'],content_type:'product'},{eventID:id});
+if(window.gtag)gtag('event','purchase',{currency:'BDT',value:value,transaction_id:id});
+if(window.dataLayer&&ids.gtm)window.dataLayer.push({event:'purchase',currency:'BDT',value:value,transaction_id:id});
+if(window.ttq&&window.ttq.push)ttq.push(['track','CompletePayment',{currency:'BDT',value:value,content_id:'cake-course',content_type:'product'}]);
+}catch(e){}};
+})();
+</script>`;
+}
+const COURSE_FORM_SCRIPT = `<script>
+(function(){
+function post(url,data){return fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+.then(function(r){return r.json().then(function(d){if(!r.ok)throw new Error(d.error||'সমস্যা হয়েছে');return d;});});}
+var ef=document.getElementById('enrollForm');
+if(ef)ef.addEventListener('submit',function(e){e.preventDefault();
+var fd=new FormData(ef),btn=ef.querySelector('button[type=submit]'),box=document.getElementById('enrollMsg');
+btn.disabled=true;box.innerHTML='';
+post('/api/course/enroll',{name:fd.get('name'),mobile:fd.get('mobile'),password:fd.get('password'),
+bkashFrom:fd.get('bkashFrom'),trxId:fd.get('trxId')}).then(function(d){
+if(window.ugPurchase)ugPurchase(d.amount,'course-'+String(fd.get('trxId')||'').toUpperCase());
+box.innerHTML='<div class="course-ok">'+d.message+'<br><a href="/course/my">আমার কোর্সে যান</a></div>';
+ef.reset();
+}).catch(function(err){box.innerHTML='<div class="course-err">'+err.message+'</div>';})
+.then(function(){btn.disabled=false;});});
+var lf=document.getElementById('studentLoginForm');
+if(lf)lf.addEventListener('submit',function(e){e.preventDefault();
+var fd=new FormData(lf),box=document.getElementById('loginMsg');
+post('/api/course/login',{mobile:fd.get('mobile'),password:fd.get('password')})
+.then(function(){location.href='/course/my';})
+.catch(function(err){box.innerHTML='<div class="course-err">'+err.message+'</div>';});});
+var lo=document.getElementById('studentLogout');
+if(lo)lo.addEventListener('click',function(){post('/api/course/logout',{}).then(function(){location.href='/course';});});
+document.querySelectorAll('[data-lesson-video]').forEach(function(b){
+b.addEventListener('click',function(){
+var holder=document.getElementById('lessonPlayer');
+if(holder)holder.innerHTML=b.getAttribute('data-lesson-video');
+document.querySelectorAll('[data-lesson-video]').forEach(function(x){x.classList.remove('active');});
+b.classList.add('active');
+if(holder)holder.scrollIntoView({behavior:'smooth',block:'start'});});});
+})();
+</script>`;
+function serveCoursePage(req, res) {
+  const st = state.settings, base = siteBase(req), c = state.course;
+  const shop = st.shopName || 'Unique Ghoor';
+  const canonical = base + '/course';
+  const title = c.title + ' ৳' + c.price + ' | ' + shop;
+  const desc = clean(c.description + ' দাম ৳' + c.price + '। bKash-এ পেমেন্ট করে ভর্তি হোন, approve হলেই login করে সব রেকর্ডেড ভিডিও দেখুন। ' +
+    shop + ', ' + (st.parentOrg || 'Roisul Group Of Industry') + '-এর প্রতিষ্ঠান।', 320);
+  const img = absUrl(base, c.image && !c.image.startsWith('data:') ? c.image : '/seed/course.svg');
+  const graph = [bakerySchema(req),
+    { '@type': 'Course', '@id': canonical + '#course', name: c.title, description: clean(c.description, 500),
+      url: canonical, inLanguage: 'bn-BD', image: img,
+      provider: { '@type': 'Organization', name: shop, url: base + '/',
+        parentOrganization: parentOrgSchema(st) },
+      hasCourseInstance: { '@type': 'CourseInstance', courseMode: 'online',
+        courseWorkload: 'PT' + Math.max(1, (c.lessons || []).length) + 'H' },
+      offers: { '@type': 'Offer', url: canonical, priceCurrency: 'BDT', price: c.price,
+        availability: c.active === false ? 'https://schema.org/SoldOut' : 'https://schema.org/InStock' } },
+    { '@type': 'BreadcrumbList', itemListElement: [
+      { '@type': 'ListItem', position: 1, name: shop, item: base + '/' },
+      { '@type': 'ListItem', position: 2, name: c.title, item: canonical } ] }];
+  const save = c.comparePrice && c.comparePrice > c.price ? c.comparePrice - c.price : 0;
+  const bkash = courseBkashNumber();
+  const wa = waLink(st.whatsapp || st.phone, 'আসসালামু আলাইকুম, কেক কোর্সে ভর্তি হতে চাই');
+  const lessonRows = (c.lessons || []).map((l, i) => `<li class="course-lesson-row">
+      <span class="course-lesson-no">${i + 1}</span>
+      <span class="course-lesson-main"><b>${escHtml(l.title)}</b>
+      ${l.description ? `<small>${escHtml(l.description)}</small>` : ''}</span>
+      ${l.freePreview ? '<span class="course-free">ফ্রি প্রিভিউ</span>'
+        : '<span class="course-lock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>লক করা</span>'}
+    </li>`).join('');
+  const freeLessons = (c.lessons || []).filter(l => l.freePreview && l.videoUrl);
+  const body = `<nav class="seo-crumb" aria-label="breadcrumb"><a href="/">হোম</a> › <span>কেক কোর্স</span></nav>
+  <article class="course-page">
+    <div class="course-hero">
+      <div>
+        <p class="eyebrow">রেকর্ডেড ভিডিও কোর্স</p>
+        <h1>${escHtml(c.title)}</h1>
+        ${c.subtitle ? `<p class="course-subtitle">${escHtml(c.subtitle)}</p>` : ''}
+        <p class="course-price">৳${c.price}${save ? ` <s>৳${c.comparePrice}</s> <span class="save-badge">Save ৳${save}</span>` : ''}</p>
+        <p>${escHtml(c.description)}</p>
+        <div class="seo-cta">
+          ${c.active === false ? '<span class="course-closed">ভর্তি এখন বন্ধ আছে</span>'
+            : '<a class="btn btn-orange" href="#enroll">এখনই ভর্তি হোন</a>'}
+          <a class="btn btn-outline" href="/course/login">স্টুডেন্ট login</a>
+        </div>
+      </div>
+      <div class="course-hero-img"><img src="${escHtml(c.image || '/seed/course.svg')}" alt="${escHtml(c.title)}"></div>
+    </div>
+    ${c.previewVideoUrl ? `<section class="course-block"><h2>কোর্সের প্রিভিউ ভিডিও</h2>${videoEmbedHtml(c.previewVideoUrl, c.title + ' প্রিভিউ')}</section>` : ''}
+    ${(c.learn || []).length ? `<section class="course-block"><h2>এই কোর্সে যা শিখবেন</h2>
+      <ul class="course-learn">${c.learn.map(x => `<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5l5 5L20 6.5"/></svg>${escHtml(x)}</li>`).join('')}</ul></section>` : ''}
+    <section class="course-block"><h2>লেসনগুলো (${(c.lessons || []).length}টি ভিডিও)</h2>
+      <ul class="course-lessons">${lessonRows || '<li>লেসন শীঘ্রই যোগ হবে।</li>'}</ul>
+      <p class="course-note">ভর্তি approve হলেই সব ভিডিও আপনার login-এ চালু হয়ে যাবে।</p></section>
+    ${freeLessons.map(l => `<section class="course-block"><h2>ফ্রি প্রিভিউ: ${escHtml(l.title)}</h2>${videoEmbedHtml(l.videoUrl, l.title)}</section>`).join('')}
+    ${c.active === false ? `<section class="course-block" id="enroll"><h2>ভর্তি এখন বন্ধ</h2>
+      <p>আবার চালু হলে এখানেই ভর্তি হতে পারবেন। খবর পেতে <a href="${escHtml(wa)}" target="_blank" rel="noopener">WhatsApp করুন</a>।</p></section>`
+    : `<section class="course-block course-enroll" id="enroll"><h2>ভর্তি হোন — ৳${c.price}</h2>
+      <ol class="course-steps">
+        <li>bKash <b>Send Money</b> করুন এই নম্বরে: <b class="course-bkash">${escHtml(bkash)}</b> — পরিমাণ <b>৳${c.price}</b></li>
+        <li>টাকা পাঠানোর পর পাওয়া <b>TrxID</b> নিচের ফর্মে দিন, নিজের মোবাইল নম্বর আর একটা password ঠিক করুন।</li>
+        <li>আমরা পেমেন্ট চেক করে <b>approve</b> করলেই কোর্স চালু হবে — তখন মোবাইল নম্বর + password দিয়ে login করে সব ভিডিও দেখতে পারবেন।</li>
+      </ol>
+      <form id="enrollForm" class="course-form">
+        <div class="field"><label>আপনার নাম</label><input name="name" required autocomplete="name" placeholder="পুরো নাম"></div>
+        <div class="field"><label>মোবাইল নম্বর (login-এর জন্য)</label><input name="mobile" required inputmode="tel" autocomplete="tel" placeholder="01XXXXXXXXX"></div>
+        <div class="field"><label>Password ঠিক করুন (কমপক্ষে 6 অক্ষর, মনে রাখুন)</label><input name="password" type="password" required minlength="6" autocomplete="new-password" placeholder="নিজের password"></div>
+        <div class="field"><label>যে bKash নম্বর থেকে টাকা পাঠিয়েছেন</label><input name="bkashFrom" required inputmode="tel" placeholder="01XXXXXXXXX"></div>
+        <div class="field"><label>bKash TrxID</label><input name="trxId" required autocomplete="off" placeholder="যেমন: 9HX7K2LMNP"></div>
+        <div id="enrollMsg"></div>
+        <button class="btn btn-orange btn-block" type="submit">ভর্তি জমা দিন — ৳${c.price}</button>
+        <p class="course-note">আগেই ভর্তি হয়েছেন? <a href="/course/login">Login করুন</a> · সমস্যা হলে <a href="${escHtml(wa)}" target="_blank" rel="noopener">WhatsApp করুন ${escHtml(st.whatsapp || '')}</a></p>
+      </form></section>`}
+  </article>`;
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+  res.end(seoPageShell(req, { title, desc, canonical, image: img, imageAlt: c.title,
+    ogType: 'website', graph, body,
+    robots: c.active === false ? 'noindex,follow' : undefined,
+    script: courseTrackingScript() + COURSE_FORM_SCRIPT }));
+}
+function serveCourseLogin(req, res) {
+  const st = state.settings, base = siteBase(req), c = state.course;
+  const shop = st.shopName || 'Unique Ghoor';
+  const wa = waLink(st.whatsapp || st.phone, 'আসসালামু আলাইকুম, কেক কোর্স login নিয়ে সাহায্য চাই');
+  const body = `<nav class="seo-crumb" aria-label="breadcrumb"><a href="/">হোম</a> › <a href="/course">কেক কোর্স</a> › <span>Login</span></nav>
+  <section class="course-block course-enroll course-login-box">
+    <h1 class="course-login-title">স্টুডেন্ট login</h1>
+    <p>${escHtml(c.title)} — ভর্তির সময় দেওয়া মোবাইল নম্বর আর password দিন।</p>
+    <form id="studentLoginForm" class="course-form">
+      <div class="field"><label>মোবাইল নম্বর</label><input name="mobile" required inputmode="tel" autocomplete="username" placeholder="01XXXXXXXXX"></div>
+      <div class="field"><label>Password</label><input name="password" type="password" required autocomplete="current-password" placeholder="আপনার password"></div>
+      <div id="loginMsg"></div>
+      <button class="btn btn-orange btn-block" type="submit">Login করে কোর্সে যান</button>
+      <p class="course-note">এখনো ভর্তি হননি? <a href="/course#enroll">ভর্তি হোন</a> · Password ভুলে গেছেন? <a href="${escHtml(wa)}" target="_blank" rel="noopener">WhatsApp করুন</a></p>
+    </form>
+  </section>`;
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+  res.end(seoPageShell(req, { title: 'স্টুডেন্ট login | ' + c.title + ' — ' + shop,
+    desc: 'কেক কোর্সে login করে রেকর্ডেড ভিডিও দেখুন।', canonical: base + '/course/login',
+    image: absUrl(base, '/logo.png'), imageAlt: shop + ' logo', graph: [bakerySchema(req)],
+    body, robots: 'noindex,follow', script: COURSE_FORM_SCRIPT }));
+}
+function serveCourseMy(req, res) {
+  const st = state.settings, base = siteBase(req), c = state.course;
+  const shop = st.shopName || 'Unique Ghoor';
+  const enr = currentStudent(req);
+  const wa = waLink(st.whatsapp || st.phone, 'আসসালামু আলাইকুম, কেক কোর্স নিয়ে কথা বলতে চাই');
+  let inner;
+  if (!enr) {
+    inner = `<section class="course-block course-enroll course-login-box">
+      <h1 class="course-login-title">আগে login করুন</h1>
+      <p>কোর্সের ভিডিও দেখতে মোবাইল নম্বর আর password দিয়ে login করুন।</p>
+      <p><a class="btn btn-orange" href="/course/login">Login করুন</a>
+      <a class="btn btn-outline" href="/course">কোর্স দেখুন</a></p></section>`;
+  } else if (enr.status !== 'approved') {
+    const msg = enr.status === 'pending'
+      ? 'আপনার ভর্তি জমা হয়েছে, bKash পেমেন্ট চেক হচ্ছে। আমরা approve করলেই এখানে সব ভিডিও চালু হয়ে যাবে — একটু অপেক্ষা করুন, পরে আবার login করে দেখুন।'
+      : enr.status === 'rejected'
+      ? 'দুঃখিত, আপনার ভর্তি approve হয়নি — পেমেন্ট মেলেনি হতে পারে। TrxID ঠিক আছে কিনা দেখে WhatsApp-এ যোগাযোগ করুন, আমরা ঠিক করে দেবো।'
+      : 'আপনার কোর্সের access এখন বন্ধ আছে। কারণ জানতে WhatsApp-এ যোগাযোগ করুন।';
+    inner = `<section class="course-block course-enroll">
+      <h1 class="course-login-title">আসসালামু আলাইকুম, ${escHtml(enr.name)}</h1>
+      <p class="course-status course-status-${escHtml(enr.status)}">${escHtml(msg)}</p>
+      <p><a class="btn btn-green" href="${escHtml(wa)}" target="_blank" rel="noopener">WhatsApp করুন</a>
+      <button class="btn btn-outline" type="button" id="studentLogout">Logout</button></p></section>`;
+  } else {
+    const lessons = c.lessons || [];
+    const first = lessons.find(l => l.videoUrl);
+    inner = `<section class="course-my">
+      <p class="eyebrow">আমার কোর্স</p>
+      <h1 class="course-my-title">${escHtml(c.title)}</h1>
+      <p>আসসালামু আলাইকুম, ${escHtml(enr.name)} — সব ভিডিও চালু আছে। নিজের গতিতে দেখুন, বারবার দেখতে পারবেন।</p>
+      <div id="lessonPlayer">${first ? videoEmbedHtml(first.videoUrl, first.title)
+        : '<p class="course-note">ভিডিও শীঘ্রই যোগ হবে।</p>'}</div>
+      <h2>সব লেসন (${lessons.length}টি)</h2>
+      <div class="course-my-lessons">
+      ${lessons.map((l, i) => l.videoUrl
+        ? `<button type="button" class="course-my-lesson${first && l.id === first.id ? ' active' : ''}" data-lesson-video="${escHtml(videoEmbedHtml(l.videoUrl, l.title))}">
+            <span class="course-lesson-no">${i + 1}</span>
+            <span class="course-lesson-main"><b>${escHtml(l.title)}</b>
+            ${l.description ? `<small>${escHtml(l.description)}</small>` : ''}</span>
+            <span class="course-play"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>দেখুন</span></button>`
+        : `<div class="course-my-lesson is-soon"><span class="course-lesson-no">${i + 1}</span>
+            <span class="course-lesson-main"><b>${escHtml(l.title)}</b><small>ভিডিও শীঘ্রই আসছে</small></span></div>`).join('')}
+      </div>
+      <p><button class="btn btn-outline" type="button" id="studentLogout">Logout</button>
+      <a class="btn btn-green" href="${escHtml(wa)}" target="_blank" rel="noopener">প্রশ্ন থাকলে WhatsApp</a></p>
+    </section>`;
+  }
+  const body = `<nav class="seo-crumb" aria-label="breadcrumb"><a href="/">হোম</a> › <a href="/course">কেক কোর্স</a> › <span>আমার কোর্স</span></nav>${inner}`;
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(seoPageShell(req, { title: 'আমার কোর্স | ' + c.title + ' — ' + shop,
+    desc: 'আপনার কেক কোর্সের রেকর্ডেড ভিডিও।', canonical: base + '/course/my',
+    image: absUrl(base, '/logo.png'), imageAlt: shop + ' logo', graph: [bakerySchema(req)],
+    body, robots: 'noindex,nofollow', script: COURSE_FORM_SCRIPT }));
+}
+
 // ---------- Link Tree page (separate page, logo + all links) ----------
 const LT_ICONS = {
   web: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20 15 15 0 0 1 0-20z"/></svg>',
@@ -1351,7 +1771,7 @@ function serveLinkTree(req, res) {
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/styles.css?v=20261222batch6">
+<link rel="stylesheet" href="/styles.css?v=20261222batch8">
 <style>body{font-family:"${font}","Hind Siliguri",system-ui,-apple-system,"Segoe UI","Noto Sans Bengali",sans-serif;font-size:${Math.min(20, Math.max(15, Number(st.baseFontSize) || 17))}px}</style>
 </head>
 <body>
@@ -1363,6 +1783,7 @@ function serveLinkTree(req, res) {
     <p class="lt-parent">${escHtml(st.parentOrgLine || 'Unique Ghoor — Roisul Group Of Industry-এর একটি প্রতিষ্ঠান')}</p>
     <div class="linktree-card">
       ${btn('lt-web', web, LT_ICONS.web, 'Website-এ কেক অর্ডার করুন', 'সব কেক, দাম ও অর্ডার এখানেই', false)}
+      ${state.course.active === false ? '' : btn('lt-course', base + '/course', LT_ICONS.web, 'কেক কোর্স — রেকর্ডেড ভিডিও', 'ভর্তি হয়ে ঘরে বসে শিখুন', false)}
       ${btn('lt-fb', st.facebookUrl, LT_ICONS.fb, 'Facebook পেজ', 'ছবি, অফার ও আপডেট', true)}
       ${btn('lt-tt', st.tiktokUrl, LT_ICONS.tt, 'TikTok', 'কেকের ভিডিও দেখুন', true)}
       ${btn('lt-ig', st.instagramUrl, LT_ICONS.ig, 'Instagram', 'ছবি ও স্টোরি', true)}
@@ -1391,6 +1812,9 @@ function serveStatic(req, res, url) {
   }
   if (p === '/links') { res.writeHead(301, { Location: '/link-tree' }); return res.end(); }
   if (p === '/link-tree' || p === '/link-tree/') return serveLinkTree(req, res);
+  if (p === '/course' || p === '/course/') return serveCoursePage(req, res);
+  if (p === '/course/login') return serveCourseLogin(req, res);
+  if (p === '/course/my') return serveCourseMy(req, res);
   if (p === '/sitemap.xml') return serveSitemap(req, res);
   if (p.startsWith('/product/')) return serveProductPage(req, res, decodeURIComponent(p.slice(9).replace(/\/$/, '')));
   if (p.startsWith('/blog/')) return serveBlogPage(req, res, decodeURIComponent(p.slice(6).replace(/\/$/, '')));

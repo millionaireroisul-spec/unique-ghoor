@@ -34,10 +34,24 @@ const DEFAULT_SETTINGS = {
   seoTitle: '', seoDescription: '',
   fbPixelId: '', ga4Id: '', gtmId: '', tiktokPixelId: '',
   metaCapiToken: '', metaTestEventCode: '',
+  // identity / fonts / buttons (customiser)
+  logoUrl: '', faviconUrl: '', englishFont: 'Inter', baseFontSize: 17,
+  orderBtnText: 'অর্ডার করুন', addCartText: 'ADD TO CART', buyNowText: 'BUY NOW',
+  whatsappBtnText: 'Order On WhatsApp', callBtnText: 'Call For Order', checkoutBtnText: 'CHECKOUT',
+  checkoutColor: '',
+  // AI chat assistant (rule-based, real data only)
+  chatEnabled: true, chatName: 'Unique Ghoor সহকারী',
+  chatGreeting: 'আসসালামু আলাইকুম! কেকের দাম, সাইজ, ডেলিভারি বা অর্ডার নিয়ে যা জানতে চান জিজ্ঞেস করুন।',
+  chatQuickAnswers: [],
+  // link-tree socials (admin-editable)
+  facebookUrl: 'https://www.facebook.com/p/Unique-Ghoor-61597128201892/',
+  tiktokUrl: 'https://www.tiktok.com/@unique.ghoor',
+  instagramUrl: 'https://www.instagram.com/uniqueghoor',
+  websiteUrl: 'https://uniqueghoor.onrender.com/',
   // auth (salted hash, never returned by any API)
-  adminPasswordHash: ''
+  adminPasswordHash: '', adminPasswordChangedAt: ''
 };
-const SECRET_SETTING_KEYS = ['metaCapiToken', 'adminPasswordHash'];
+const SECRET_SETTING_KEYS = ['metaCapiToken', 'adminPasswordHash', 'adminPasswordChangedAt'];
 function publicSettings() {
   const out = { ...state.settings };
   for (const k of SECRET_SETTING_KEYS) delete out[k];
@@ -105,7 +119,7 @@ function missingSeeds(existing) {
 }
 
 // ---------- store ----------
-let state = { products: [], orders: [], settings: { ...DEFAULT_SETTINGS }, categories: [], coupons: [], reviews: [], blogs: [] };
+let state = { products: [], orders: [], settings: { ...DEFAULT_SETTINGS }, categories: [], coupons: [], reviews: [], blogs: [], adminUsers: [] };
 let pool = null;
 
 async function initStore() {
@@ -128,7 +142,7 @@ async function initStore() {
     }
     if (!s.rows.length) await persistSettings();
     const cols = await pool.query('SELECT name, data FROM unique_ghoor_collections');
-    for (const row of cols.rows) if (['categories', 'coupons', 'reviews', 'blogs'].includes(row.name)) state[row.name] = row.data || [];
+    for (const row of cols.rows) if (['categories', 'coupons', 'reviews', 'blogs', 'adminUsers'].includes(row.name)) state[row.name] = row.data || [];
     if (!state.categories.length) { state.categories = JSON.parse(JSON.stringify(DEFAULT_CATEGORIES)); await persistCollection('categories'); }
   } else {
     if (fs.existsSync(DATA_FILE)) {
@@ -141,6 +155,7 @@ async function initStore() {
         state.coupons = raw.coupons || [];
         state.reviews = raw.reviews || [];
         state.blogs = raw.blogs || [];
+        state.adminUsers = raw.adminUsers || [];
       } catch (e) { console.error('data file read failed, starting fresh', e.message); }
     }
     state.products.push(...missingSeeds(state.products));
@@ -180,6 +195,7 @@ function sendJson(res, code, obj) {
   const body = JSON.stringify(obj);
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(body);
+  return true;
 }
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -215,39 +231,66 @@ function hashPassword(pw) {
   const hash = crypto.scryptSync(String(pw), salt, 64).toString('hex');
   return 'scrypt$' + salt + '$' + hash;
 }
-function sessionToken() {
-  const exp = Date.now() + 7 * 24 * 3600 * 1000;
-  const key = crypto.createHash('sha256').update(authSecret()).digest();
-  const sig = crypto.createHmac('sha256', key).update(String(exp)).digest('hex');
-  return exp + '.' + sig;
+function verifyHash(given, stored) {
+  const parts = String(stored || '').split('$');
+  if (!given || parts.length !== 3 || parts[0] !== 'scrypt') return false;
+  const hash = crypto.scryptSync(String(given), parts[1], 64);
+  const expect = Buffer.from(parts[2], 'hex');
+  return hash.length === expect.length && crypto.timingSafeEqual(hash, expect);
 }
-function isAdmin(req) {
-  if (!authSecret()) return false;
+function sessionKey(user) {
+  // Owner sessions die when owner password changes; user sessions also die
+  // when that user's password is reset (their hash is part of the key).
+  const material = authSecret() + (user ? '|' + user.id + '|' + user.passwordHash : '|owner');
+  return crypto.createHash('sha256').update(material).digest();
+}
+function sessionToken(user) {
+  const exp = Date.now() + 7 * 24 * 3600 * 1000;
+  const uid = user ? user.id : 'owner';
+  const sig = crypto.createHmac('sha256', sessionKey(user)).update(exp + '.' + uid).digest('hex');
+  return exp + '.' + uid + '.' + sig;
+}
+function currentAdmin(req) {
+  if (!authSecret()) return null;
   const cookie = req.headers.cookie || '';
   const m = cookie.match(/(?:^|;\s*)ug_admin=([^;]+)/);
-  if (!m) return false;
-  const [exp, sig] = decodeURIComponent(m[1]).split('.');
-  if (!exp || !sig || Number(exp) < Date.now()) return false;
-  const key = crypto.createHash('sha256').update(authSecret()).digest();
-  const expect = crypto.createHmac('sha256', key).update(String(exp)).digest('hex');
+  if (!m) return null;
+  const parts = decodeURIComponent(m[1]).split('.');
+  let exp, uid, sig;
+  if (parts.length === 3) [exp, uid, sig] = parts;
+  else if (parts.length === 2) { [exp, sig] = parts; uid = 'owner-legacy'; } // pre-multi-admin cookie
+  else return null;
+  if (!exp || !sig || Number(exp) < Date.now()) return null;
+  let user = null;
+  if (uid !== 'owner' && uid !== 'owner-legacy') {
+    user = state.adminUsers.find(u => u.id === uid && u.active !== false);
+    if (!user) return null; // deleted/deactivated user: session dead
+  }
+  const payload = uid === 'owner-legacy' ? String(exp) : exp + '.' + uid;
+  const key = uid === 'owner-legacy'
+    ? crypto.createHash('sha256').update(authSecret()).digest() : sessionKey(user);
+  const expect = crypto.createHmac('sha256', key).update(payload).digest('hex');
   const a = Buffer.from(sig), b = Buffer.from(expect);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  if (user) return { role: 'admin', id: user.id, name: user.name || '', email: user.email };
+  return { role: 'owner', id: 'owner', name: 'Owner', email: state.settings.adminEmail || '' };
 }
+function isAdmin(req) { return !!currentAdmin(req); }
 function passwordOk(given) {
   if (!given) return false;
   const stored = state.settings.adminPasswordHash;
-  if (stored) {
-    const parts = String(stored).split('$');
-    if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
-    const hash = crypto.scryptSync(String(given), parts[1], 64);
-    const expect = Buffer.from(parts[2], 'hex');
-    return hash.length === expect.length && crypto.timingSafeEqual(hash, expect);
-  }
+  if (stored) return verifyHash(given, stored);
   if (!ADMIN_PASSWORD) return false;
   const a = crypto.createHash('sha256').update(String(given)).digest();
   const b = crypto.createHash('sha256').update(ADMIN_PASSWORD).digest();
   return crypto.timingSafeEqual(a, b);
 }
+function publicAdminUser(u) {
+  return { id: u.id, name: u.name || '', email: u.email, role: 'admin', active: u.active !== false,
+    passwordMasked: '••••••••', createdAt: u.createdAt || '', passwordChangedAt: u.passwordChangedAt || '',
+    lastLoginAt: u.lastLoginAt || '' };
+}
+const validEmail = v => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(v || '').trim().toLowerCase());
 
 // ---------- validation ----------
 function validateProduct(input, existing) {
@@ -350,6 +393,95 @@ async function sendCapiPurchase(order, req, fetchImpl) {
   return { status: r.status };
 }
 
+// ---------- related products + chat assistant ----------
+function relatedProducts(cartIds, limit = 8) {
+  const inCart = new Set(cartIds || []);
+  const cats = new Set(state.products.filter(p => inCart.has(p.id)).map(p => p.category));
+  return state.products
+    .filter(p => p.available && !inCart.has(p.id) && p.sizes.some(sz => sz.price > 0))
+    .sort((a, b) => {
+      const score = p => (cats.has(p.category) ? 2 : 0) + (p.featured ? 1 : 0);
+      return score(b) - score(a);
+    })
+    .slice(0, limit);
+}
+function chatAnswer(message) {
+  const st = state.settings;
+  const msg = String(message || '').toLowerCase().trim();
+  const has = (...words) => words.some(w => msg.includes(w));
+  const wa = 'https://wa.me/880' + String(st.whatsapp || st.phone || '').replace(/\D/g, '').replace(/^880/, '').replace(/^0/, '');
+  // owner-written quick answers first (keyword match on the question)
+  for (const qa of (st.chatQuickAnswers || [])) {
+    const keys = String(qa.q || '').toLowerCase().split(/[,|]/).map(x => x.trim()).filter(Boolean);
+    if (keys.length && keys.some(k => msg.includes(k))) return { reply: qa.a, whatsapp: wa };
+  }
+  const priced = state.products.filter(p => p.available && p.sizes.some(sz => sz.price > 0));
+  const findProduct = () => priced.find(p => {
+    const stop = ['কেক', 'cake', 'কেকের', 'সাইজ', 'দাম'];
+    const words = (p.name + ' ' + p.category).toLowerCase().split(/\s+/)
+      .filter(w => w.length > 2 && !stop.includes(w));
+    return words.some(w => msg.includes(w)) ||
+      (has('red velvet', 'রেড ভেলভেট') && p.id === 'red-velvet-cake') ||
+      (has('rosmalai', 'রসমালাই') && p.id === 'rosmalai-cake') ||
+      (has('chocolate', 'চকলেট') && p.category === 'চকলেট') ||
+      (has('vanilla', 'ভ্যানিলা') && p.category === 'ভ্যানিলা') ||
+      (has('birthday', 'জন্মদিন') && p.category === 'জন্মদিনের কেক') ||
+      (has('slice', 'স্লাইস') && p.category === 'স্লাইস কেক');
+  });
+  if (has('course', 'কোর্স', 'শিখ')) {
+    const c = state.products.find(p => p.id === 'cake-course');
+    return { reply: 'কেক বানানোর কোর্সে সরাসরি হাতে-কলমে স্পঞ্জ, ক্রিম আর ডেকোরেশন শেখানো হয়। ' +
+      'বিস্তারিত আর ভর্তির জন্য কল করুন ' + st.phone + ' অথবা WhatsApp করুন।' +
+      (c ? '' : ''), whatsapp: wa };
+  }
+  if (has('delivery charge', 'ডেলিভারি চার্জ', 'ডেলিভারি খরচ', 'charge কত', 'চার্জ কত')) {
+    const free = Number(st.freeDeliveryMin) || 0;
+    return { reply: 'ডেলিভারি চার্জ ' + st.deliveryCharge + ' টাকা।' +
+      (free ? ' ' + free + ' টাকা বা তার বেশি অর্ডারে ডেলিভারি ফ্রি।' : '') +
+      ' ডেলিভারি এলাকা: ' + st.deliveryAreas + '।', whatsapp: wa };
+  }
+  if (has('delivery', 'ডেলিভারি', 'পৌঁছ', 'কবে পাব', 'কতদিন', 'সময় লাগবে')) {
+    return { reply: 'আমরা ' + st.deliveryAreas + ' এলাকায় হোম ডেলিভারি দিই। কাস্টম কেকের অর্ডার অন্তত 1 দিন আগে দিন। ' +
+      'অর্ডারের সময় ডেলিভারির তারিখ আর সময় বেছে নিতে পারবেন, আমরা কল করে কনফার্ম করবো।', whatsapp: wa };
+  }
+  if (has('bkash', 'বিকাশ', 'payment', 'পেমেন্ট', 'টাকা কিভাবে', 'cod', 'ক্যাশ')) {
+    let r = '';
+    if (st.codEnabled !== false) r += 'ক্যাশ অন ডেলিভারি আছে — কেক হাতে পেয়ে টাকা দিন। ';
+    if (st.bkashEnabled && st.bkashNumber) r += 'bKash-এও পেমেন্ট করা যাবে, নম্বর: ' + st.bkashNumber + '। ' + (st.bkashInstructions || '');
+    return { reply: r.trim() || ('পেমেন্টের জন্য কল করুন ' + st.phone + '।'), whatsapp: wa };
+  }
+  if (has('order', 'অর্ডার', 'কিনব', 'কিনতে', 'কিভাবে নেব')) {
+    return { reply: 'অর্ডার করা সহজ: পছন্দের কেকে ক্লিক করুন → সাইজ আর ফ্লেভার বেছে নিন → কেকের উপর লেখা দিন → ' +
+      'Add to Cart / Buy Now চাপুন → নাম, মোবাইল, ঠিকানা আর ডেলিভারির তারিখ দিন। ' +
+      'চাইলে WhatsApp-এও অর্ডার করতে পারবেন: ' + (st.whatsapp || st.phone), whatsapp: wa };
+  }
+  if (has('phone', 'নম্বর', 'কল', 'যোগাযোগ', 'whatsapp', 'হোয়াটসঅ্যাপ', 'address', 'ঠিকানা', 'কোথায়')) {
+    return { reply: 'কল / WhatsApp: ' + st.phone + '। ঠিকানা: ' + (st.address || 'সাভার') +
+      '। ডেলিভারি এলাকা: ' + st.deliveryAreas + '।', whatsapp: wa };
+  }
+  const prod = findProduct();
+  if (prod) {
+    const sizes = prod.sizes.filter(sz => sz.price > 0)
+      .map(sz => sz.label + ' ' + sz.price + ' টাকা' +
+        (sz.regularPrice && sz.regularPrice > sz.price ? ' (আগের দাম ' + sz.regularPrice + ' টাকা)' : '')).join(', ');
+    return { reply: prod.name + ': ' + sizes + '। কেকের উপর পছন্দের লেখা লিখে দেওয়া যাবে। ' +
+      'অর্ডার করতে কেকটায় ক্লিক করে সাইজ বেছে নিন, অথবা WhatsApp করুন।',
+      productId: prod.id, whatsapp: wa };
+  }
+  if (has('price', 'দাম', 'কত টাকা', 'menu', 'মেনু', 'কি কি কেক', 'কী কী কেক', 'cake list')) {
+    const list = priced.slice(0, 8).map(p => {
+      const min = Math.min(...p.sizes.filter(sz => sz.price > 0).map(sz => sz.price));
+      return '• ' + p.name + ' — শুরু ' + min + ' টাকা';
+    }).join('\n');
+    return { reply: 'আমাদের কেকগুলো:\n' + list + '\nকোন কেকটার সাইজ অনুযায়ী দাম জানতে চান, নামটা লিখুন।', whatsapp: wa };
+  }
+  if (has('hello', 'hi', 'আসসালামু', 'হ্যালো', 'হাই')) {
+    return { reply: st.chatGreeting || 'আসসালামু আলাইকুম! কী জানতে চান?', whatsapp: wa };
+  }
+  return { reply: 'দুঃখিত, এটা ঠিক বুঝতে পারিনি। কেকের দাম, ডেলিভারি বা অর্ডার নিয়ে জিজ্ঞেস করুন — ' +
+    'অথবা সরাসরি WhatsApp করুন ' + (st.whatsapp || st.phone) + ', আমরা উত্তর দেবো।', whatsapp: wa };
+}
+
 // ---------- API ----------
 async function handleApi(req, res, url) {
   const pathName = url.pathname;
@@ -442,21 +574,107 @@ async function handleApi(req, res, url) {
       return sendJson(res, 201, order);
     }
 
+    if (req.method === 'GET' && pathName === '/api/related') {
+      const ids = (url.searchParams.get('ids') || '').split(',').map(x => x.trim()).filter(Boolean);
+      return sendJson(res, 200, relatedProducts(ids).map(p => publicProduct(p, false)));
+    }
+    if (req.method === 'POST' && pathName === '/api/chat') {
+      if (rateLimited('chat:' + ip, 30, 5 * 60 * 1000)) return sendJson(res, 429, { error: 'একটু পরে আবার জিজ্ঞেস করুন' });
+      if (state.settings.chatEnabled === false) return sendJson(res, 404, { error: 'Chat বন্ধ আছে' });
+      const body = await readBody(req);
+      return sendJson(res, 200, chatAnswer(clean(body.message, 500)));
+    }
+
     // ----- admin -----
     if (pathName.startsWith('/api/admin/')) {
       if (req.method === 'POST' && pathName === '/api/admin/login') {
         if (!authSecret()) return sendJson(res, 503, { error: 'Admin password সেট করা হয়নি। Render-এ ADMIN_PASSWORD env var সেট করুন।' });
-        if (rateLimited('login:' + ip, 10, 10 * 60 * 1000)) return sendJson(res, 429, { error: 'অনেকবার ভুল চেষ্টা, ১০ মিনিট পরে আবার করুন' });
+        if (rateLimited('login:' + ip, 15, 10 * 60 * 1000)) return sendJson(res, 429, { error: 'অনেকবার ভুল চেষ্টা, ১০ মিনিট পরে আবার করুন' });
         const body = await readBody(req);
-        if (!passwordOk(body.password)) return sendJson(res, 401, { error: 'ভুল password' });
+        const email = clean(body.email, 160).toLowerCase();
+        let user = null, okLogin = false;
+        if (email) {
+          user = state.adminUsers.find(u => u.email === email && u.active !== false) || null;
+          if (user) okLogin = verifyHash(body.password, user.passwordHash);
+          else if (state.settings.adminEmail && email === String(state.settings.adminEmail).toLowerCase()) {
+            okLogin = passwordOk(body.password); user = null;
+          }
+        } else okLogin = passwordOk(body.password);
+        if (!okLogin) return sendJson(res, 401, { error: email ? 'ভুল email বা password' : 'ভুল password' });
+        if (user) { user.lastLoginAt = new Date().toISOString(); await persistCollection('adminUsers'); }
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8',
-          'Set-Cookie': 'ug_admin=' + encodeURIComponent(sessionToken()) + '; HttpOnly; Path=/; Max-Age=604800; SameSite=Lax' });
-        return res.end(JSON.stringify({ ok: true }));
+          'Set-Cookie': 'ug_admin=' + encodeURIComponent(sessionToken(user)) + '; HttpOnly; Path=/; Max-Age=604800; SameSite=Lax' });
+        return res.end(JSON.stringify({ ok: true, role: user ? 'admin' : 'owner',
+          email: user ? user.email : (state.settings.adminEmail || '') }));
       }
       if (req.method === 'GET' && pathName === '/api/admin/me') {
-        return sendJson(res, 200, { admin: isAdmin(req), configured: !!authSecret(), email: state.settings.adminEmail || '' });
+        const me = currentAdmin(req);
+        return sendJson(res, 200, { admin: !!me, configured: !!authSecret(),
+          role: me ? me.role : null, name: me ? me.name : '', email: me ? me.email : '' });
       }
-      if (!isAdmin(req)) return sendJson(res, 401, { error: 'Admin login দরকার' });
+      const me = currentAdmin(req);
+      if (!me) return sendJson(res, 401, { error: 'Admin login দরকার' });
+      const ownerOnly = () => me.role === 'owner' ? null
+        : sendJson(res, 403, { error: 'এটা শুধু Owner করতে পারবেন' });
+      if (req.method === 'GET' && pathName === '/api/admin/account') {
+        return sendJson(res, 200, { role: me.role, name: me.name, email: me.email,
+          ownerEmail: state.settings.adminEmail || '', passwordMasked: '••••••••',
+          ownerPasswordChangedAt: state.settings.adminPasswordChangedAt || '',
+          ownerPasswordSource: state.settings.adminPasswordHash ? 'panel' : 'render',
+          users: me.role === 'owner' ? state.adminUsers.map(publicAdminUser) : [] });
+      }
+      const usersMatch = pathName.match(/^\/api\/admin\/users(?:\/([^/]+)(\/reset-password)?)?$/);
+      if (usersMatch) {
+        const denied = ownerOnly(); if (denied) return denied;
+        const uid = usersMatch[1] ? decodeURIComponent(usersMatch[1]) : null;
+        if (req.method === 'GET' && !uid) return sendJson(res, 200, state.adminUsers.map(publicAdminUser));
+        const body = await readBody(req);
+        if (req.method === 'POST' && !uid) {
+          const email = clean(body.email, 160).toLowerCase();
+          if (!validEmail(email)) return sendJson(res, 400, { error: 'সঠিক email দিন' });
+          if (state.adminUsers.some(u => u.email === email) ||
+              email === String(state.settings.adminEmail || '').toLowerCase())
+            return sendJson(res, 400, { error: 'এই email দিয়ে আগেই account আছে' });
+          if (String(body.password || '').length < 8)
+            return sendJson(res, 400, { error: 'Password কমপক্ষে 8 অক্ষরের দিন' });
+          const now = new Date().toISOString();
+          const user = { id: 'u-' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'),
+            name: clean(body.name, 80), email, passwordHash: hashPassword(body.password),
+            active: body.active !== false, createdAt: now, passwordChangedAt: now, lastLoginAt: '' };
+          state.adminUsers.push(user);
+          await persistCollection('adminUsers');
+          return sendJson(res, 201, publicAdminUser(user));
+        }
+        const user = state.adminUsers.find(u => u.id === uid);
+        if (!user) return sendJson(res, 404, { error: 'User পাওয়া যায়নি' });
+        if (req.method === 'POST' && usersMatch[2]) {
+          if (String(body.password || '').length < 8)
+            return sendJson(res, 400, { error: 'Password কমপক্ষে 8 অক্ষরের দিন' });
+          user.passwordHash = hashPassword(body.password);
+          user.passwordChangedAt = new Date().toISOString();
+          await persistCollection('adminUsers');
+          return sendJson(res, 200, publicAdminUser(user));
+        }
+        if (req.method === 'PUT' && !usersMatch[2]) {
+          if (body.name != null) user.name = clean(body.name, 80);
+          if (body.email != null) {
+            const email = clean(body.email, 160).toLowerCase();
+            if (!validEmail(email)) return sendJson(res, 400, { error: 'সঠিক email দিন' });
+            if (state.adminUsers.some(u => u.email === email && u.id !== uid))
+              return sendJson(res, 400, { error: 'এই email দিয়ে আগেই account আছে' });
+            user.email = email;
+          }
+          if (body.active != null) user.active = !!body.active;
+          await persistCollection('adminUsers');
+          return sendJson(res, 200, publicAdminUser(user));
+        }
+        if (req.method === 'DELETE' && !usersMatch[2]) {
+          state.adminUsers = state.adminUsers.filter(u => u.id !== uid);
+          await persistCollection('adminUsers');
+          return sendJson(res, 200, { ok: true });
+        }
+        return sendJson(res, 404, { error: 'পাওয়া যায়নি' });
+      }
       if (req.method === 'POST' && pathName === '/api/admin/logout') {
         res.writeHead(200, { 'Content-Type': 'application/json', 'Set-Cookie': 'ug_admin=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax' });
         return res.end(JSON.stringify({ ok: true }));
@@ -515,6 +733,10 @@ async function handleApi(req, res, url) {
       if (req.method === 'GET' && pathName === '/api/admin/settings') return sendJson(res, 200, adminSettings());
       if (req.method === 'PUT' && pathName === '/api/admin/settings') {
         const body = await readBody(req);
+        const TRACKING_KEYS = ['fbPixelId','ga4Id','gtmId','tiktokPixelId','metaCapiToken','clearMetaCapiToken','metaTestEventCode'];
+        if (me.role !== 'owner' && TRACKING_KEYS.some(k => body[k] != null && body[k] !== '')) {
+          const denied = ownerOnly(); if (denied) return denied;
+        }
         const s = state.settings;
         const numField = (k) => { if (body[k] != null) s[k] = Math.max(0, Math.round(num(body[k]) || 0)); };
         const strField = (k, max) => { if (body[k] != null) s[k] = clean(body[k], max || 300); };
@@ -524,7 +746,42 @@ async function handleApi(req, res, url) {
          'heroHeadline','heroSubtext','bkashNumber','bkashInstructions','seoTitle','seoDescription',
          'metaTestEventCode'].forEach(k => strField(k, k === 'heroSubtext' || k === 'bkashInstructions' ? 1000 : 300));
         ['shopOpen','showTopSelling','showOffers','showCourse','showReviews','showBlog',
-         'codEnabled','bkashEnabled'].forEach(boolField);
+         'codEnabled','bkashEnabled','chatEnabled'].forEach(boolField);
+        ['orderBtnText','addCartText','buyNowText','whatsappBtnText','callBtnText','checkoutBtnText',
+         'chatName'].forEach(k => strField(k, 80));
+        strField('chatGreeting', 500);
+        for (const k of ['facebookUrl','tiktokUrl','instagramUrl','websiteUrl']) {
+          if (body[k] != null) {
+            const v = clean(body[k], 300);
+            if (v && !/^https:\/\//.test(v)) return sendJson(res, 400, { error: 'লিংক https:// দিয়ে শুরু হতে হবে' });
+            s[k] = v;
+          }
+        }
+        if (body.englishFont != null) {
+          if (!['Inter', 'Plus Jakarta Sans'].includes(body.englishFont))
+            return sendJson(res, 400, { error: 'Font ঠিক নেই' });
+          s.englishFont = body.englishFont;
+        }
+        if (body.baseFontSize != null)
+          s.baseFontSize = Math.min(20, Math.max(15, Math.round(num(body.baseFontSize) || 17)));
+        for (const k of ['logoUrl', 'faviconUrl']) {
+          if (body[k] != null) {
+            const v = clean(body[k], 400000);
+            if (v && !v.startsWith('/seed/') && v !== '/logo.png' && !/^https:\/\//.test(v) && !v.startsWith('data:image/'))
+              return sendJson(res, 400, { error: 'ছবির লিংক ঠিক নেই' });
+            s[k] = v;
+          }
+        }
+        if (body.checkoutColor != null) {
+          const v = clean(body.checkoutColor, 20);
+          if (v && !/^#[0-9a-fA-F]{6}$/.test(v)) return sendJson(res, 400, { error: 'রঙের কোড ঠিক নেই' });
+          s.checkoutColor = v;
+        }
+        if (body.chatQuickAnswers != null) {
+          if (!Array.isArray(body.chatQuickAnswers)) return sendJson(res, 400, { error: 'Quick answer তথ্য ঠিক নেই' });
+          s.chatQuickAnswers = body.chatQuickAnswers.slice(0, 12)
+            .map(q => ({ q: clean(q.q, 200), a: clean(q.a, 1000) })).filter(q => q.q && q.a);
+        }
         for (const k of ['primaryColor', 'accentColor']) {
           if (body[k] != null) {
             if (!/^#[0-9a-fA-F]{6}$/.test(body[k])) return sendJson(res, 400, { error: 'রঙের কোড ঠিক নেই (যেমন #14532d)' });
@@ -569,11 +826,13 @@ async function handleApi(req, res, url) {
         return sendJson(res, 200, adminSettings());
       }
       if (req.method === 'POST' && pathName === '/api/admin/password') {
+        const denied = ownerOnly(); if (denied) return denied;
         const body = await readBody(req);
         if (!passwordOk(body.currentPassword)) return sendJson(res, 401, { error: 'বর্তমান password ঠিক নেই' });
         const next = String(body.newPassword || '');
         if (next.length < 8) return sendJson(res, 400, { error: 'নতুন password কমপক্ষে 8 অক্ষরের দিন' });
         state.settings.adminPasswordHash = hashPassword(next);
+        state.settings.adminPasswordChangedAt = new Date().toISOString();
         await persistSettings();
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8',
           'Set-Cookie': 'ug_admin=' + encodeURIComponent(sessionToken()) + '; HttpOnly; Path=/; Max-Age=604800; SameSite=Lax' });
@@ -691,12 +950,98 @@ async function handleApi(req, res, url) {
   }
 }
 
+
+// ---------- SEO: robots, sitemap, dynamic meta/schema (Google indexing) ----------
+const escHtml = v => String(v == null ? '' : v).replace(/[&<>"]/g,
+  c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function siteBase(req) {
+  const fromSettings = clean(state.settings.websiteUrl, 300).replace(/\/$/, '');
+  if (/^https:\/\//.test(fromSettings)) return fromSettings;
+  const host = (req && req.headers && req.headers.host) || 'uniqueghoor.onrender.com';
+  return 'https://' + host;
+}
+function productStartPrice(p) {
+  const ps = (p.sizes || []).map(x => x.price).filter(x => x > 0);
+  return ps.length ? Math.min(...ps) : 0;
+}
+function seoHeadHtml(req) {
+  const st = state.settings, base = siteBase(req);
+  const title = st.seoTitle || ((st.shopName || 'Unique Ghoor') + ' — সাভারে কেক অর্ডার ও হোম ডেলিভারি');
+  const desc = st.seoDescription ||
+    'জন্মদিনের কেক, চকলেট, ভ্যানিলা, রেড ভেলভেট, রসমালাই ও স্লাইস কেক। সাভারে হোম ডেলিভারি, ক্যাশ অন ডেলিভারি।';
+  const img = st.logoUrl && /^https:\/\//.test(st.logoUrl) ? st.logoUrl : base + '/logo.png';
+  const sameAs = [st.facebookUrl, st.tiktokUrl, st.instagramUrl].filter(u => /^https:\/\//.test(u || ''));
+  const bakery = { '@context': 'https://schema.org', '@type': 'Bakery',
+    name: st.shopName || 'Unique Ghoor', url: base + '/', image: img,
+    telephone: st.phone || '', priceRange: '৳80-৳1900',
+    address: { '@type': 'PostalAddress', addressLocality: 'Savar', addressRegion: 'Dhaka', addressCountry: 'BD',
+      streetAddress: st.address || 'সাভার, ঢাকা' },
+    areaServed: st.deliveryAreas || 'সাভার', sameAs };
+  const products = state.products.filter(x => x.available && productStartPrice(x) > 0).map(x => ({
+    '@context': 'https://schema.org', '@type': 'Product', name: x.name,
+    description: clean(x.description, 300), category: x.category || '',
+    brand: { '@type': 'Brand', name: st.shopName || 'Unique Ghoor' },
+    offers: { '@type': 'Offer', url: base + '/#product=' + encodeURIComponent(x.id),
+      priceCurrency: 'BDT', price: productStartPrice(x),
+      availability: 'https://schema.org/InStock' } }));
+  const ld = JSON.stringify([bakery, ...products]).replace(/</g, '\\u003c');
+  return `<link rel="canonical" href="${base}/">
+<meta name="description" content="${escHtml(desc)}">
+<meta property="og:title" content="${escHtml(title)}">
+<meta property="og:description" content="${escHtml(desc)}">
+<meta property="og:url" content="${base}/">
+<meta property="og:image" content="${escHtml(img)}">
+<meta name="twitter:title" content="${escHtml(title)}">
+<meta name="twitter:description" content="${escHtml(desc)}">
+<script type="application/ld+json">${ld}</script>`;
+}
+function seoProductsHtml() {
+  const items = state.products.filter(x => x.available).map(x => {
+    const price = productStartPrice(x);
+    const sizes = (x.sizes || []).filter(z => z.price > 0)
+      .map(z => escHtml(z.label) + ' ৳' + z.price).join(', ');
+    return `<li><a href="#product=${encodeURIComponent(x.id)}">${escHtml(x.name)}</a>` +
+      (price ? ` — ৳${price} থেকে` : '') + (sizes ? ` (${sizes})` : '') +
+      (x.description ? `। ${escHtml(clean(x.description, 160))}` : '') + '</li>';
+  }).join('\n        ');
+  return items ? `<h3>আমাদের কেক ও দাম</h3>\n      <ul>\n        ${items}\n      </ul>` : '';
+}
+function serveRobots(req, res) {
+  res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' });
+  res.end('User-agent: *\nAllow: /\nDisallow: /admin\n\nSitemap: ' + siteBase(req) + '/sitemap.xml\n');
+}
+function serveSitemap(req, res) {
+  const base = siteBase(req);
+  const urls = [{ loc: base + '/', pri: '1.0' }, { loc: base + '/#shop', pri: '0.9' }];
+  for (const x of state.products.filter(y => y.available))
+    urls.push({ loc: base + '/#product=' + encodeURIComponent(x.id), pri: '0.8' });
+  for (const b of state.blogs.filter(y => y.status === 'published'))
+    urls.push({ loc: base + '/#blog=' + encodeURIComponent(b.id), pri: '0.6' });
+  const xml = '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+    urls.map(u => `  <url><loc>${escHtml(u.loc)}</loc><priority>${u.pri}</priority></url>`).join('\n') +
+    '\n</urlset>\n';
+  res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600' });
+  res.end(xml);
+}
+function serveIndex(req, res) {
+  let html = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
+  const st = state.settings;
+  if (st.seoTitle) html = html.replace(/<title>[^<]*<\/title>/, '<title>' + escHtml(st.seoTitle) + '</title>');
+  html = html.replace('<!--SEO-INJECT-->', seoHeadHtml(req));
+  html = html.replace('<!--SEO-PRODUCTS-->', seoProductsHtml());
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+  res.end(html);
+}
+
 // ---------- static ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json' };
 function serveStatic(req, res, url) {
   let p = decodeURIComponent(url.pathname);
-  if (p === '/' ) p = '/index.html';
+  if (p === '/robots.txt') return serveRobots(req, res);
+  if (p === '/sitemap.xml') return serveSitemap(req, res);
+  if (p === '/' || p === '/index.html') return serveIndex(req, res);
   if (p === '/admin') p = '/admin.html';
   const file = path.normalize(path.join(PUBLIC_DIR, p));
   if (!file.startsWith(PUBLIC_DIR) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
@@ -719,4 +1064,4 @@ if (require.main === module) {
   initStore().then(() => server.listen(PORT, () => console.log('Unique Ghoor listening on ' + PORT)))
     .catch(e => { console.error('init failed', e); process.exit(1); });
 }
-module.exports = { server, initStore, buildCapiPayload, sendCapiPurchase, couponDiscount, hashPassword, _state: () => state };
+module.exports = { server, initStore, seoHeadHtml, seoProductsHtml, buildCapiPayload, sendCapiPurchase, couponDiscount, hashPassword, chatAnswer, relatedProducts, _state: () => state };

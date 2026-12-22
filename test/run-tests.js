@@ -69,8 +69,12 @@ async function req(method, p, body, cookie) {
     ok(order5.every((v, i) => v >= 0 && (i === 0 || v > order5[i - 1])) &&
        home5.includes('Featured Categories') && home5.includes('Top Selling Products') &&
        home5.includes('id="catCarousel"') && home5.includes('id="catPrev"') && home5.includes('id="catNext"') &&
-       home5.includes('skeleton-card') && home5.includes('batch6'),
-       'home order banner -> featured categories -> top selling -> shop, skeleton, cache batch6');
+       home5.includes('skeleton-card') && home5.includes('batch7'),
+       'home order banner -> featured categories -> top selling -> shop, skeleton, cache batch7');
+    const appJs7 = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
+    ok(appJs7.includes('relatedTimer = setInterval') && appJs7.includes('2800') &&
+       appJs7.includes("row.addEventListener('pointerdown', pause)"),
+       'You May Also Like auto-slides one by one, pauses on touch');
 
     // products
     r = await req('GET', '/api/products');

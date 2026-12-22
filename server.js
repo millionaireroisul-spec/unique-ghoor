@@ -48,6 +48,8 @@ const DEFAULT_SETTINGS = {
   tiktokUrl: 'https://www.tiktok.com/@unique.ghoor',
   instagramUrl: 'https://www.instagram.com/uniqueghoor',
   websiteUrl: 'https://uniqueghoor.onrender.com/',
+  linkTreeTitle: 'Link Tree',
+  linkTreeTagline: 'কেক অর্ডার, ভিডিও আর অফার — যেখান থেকে খুশি ঘুরে আসুন',
   // auth (salted hash, never returned by any API)
   adminPasswordHash: '', adminPasswordChangedAt: ''
 };
@@ -743,7 +745,7 @@ async function handleApi(req, res, url) {
         const boolField = (k) => { if (body[k] != null) s[k] = !!body[k]; };
         numField('deliveryCharge'); numField('freeDeliveryMin');
         ['phone','whatsapp','announcement','deliveryAreas','shopName','address','adminEmail',
-         'heroHeadline','heroSubtext','bkashNumber','bkashInstructions','seoTitle','seoDescription',
+         'heroHeadline','heroSubtext','bkashNumber','bkashInstructions','seoTitle','seoDescription','linkTreeTitle','linkTreeTagline',
          'metaTestEventCode'].forEach(k => strField(k, k === 'heroSubtext' || k === 'bkashInstructions' ? 1000 : 300));
         ['shopOpen','showTopSelling','showOffers','showCourse','showReviews','showBlog',
          'codEnabled','bkashEnabled','chatEnabled'].forEach(boolField);
@@ -1012,7 +1014,7 @@ function serveRobots(req, res) {
 }
 function serveSitemap(req, res) {
   const base = siteBase(req);
-  const urls = [{ loc: base + '/', pri: '1.0' }, { loc: base + '/#shop', pri: '0.9' }];
+  const urls = [{ loc: base + '/', pri: '1.0' }, { loc: base + '/link-tree', pri: '0.9' }, { loc: base + '/#shop', pri: '0.9' }];
   for (const x of state.products.filter(y => y.available))
     urls.push({ loc: base + '/#product=' + encodeURIComponent(x.id), pri: '0.8' });
   for (const b of state.blogs.filter(y => y.status === 'published'))
@@ -1034,12 +1036,88 @@ function serveIndex(req, res) {
   res.end(html);
 }
 
+
+// ---------- Link Tree page (separate page, logo + all links) ----------
+const LT_ICONS = {
+  web: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20 15 15 0 0 1 0-20z"/></svg>',
+  fb: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M13.5 21v-7h2.4l.4-3h-2.8V9.1c0-.9.3-1.5 1.6-1.5h1.3V4.9c-.3 0-1.1-.1-2-.1-2 0-3.4 1.2-3.4 3.5V11H8.5v3H11v7h2.5z"/></svg>',
+  tt: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M16.6 3c.4 2.2 1.8 3.6 4 3.9v3c-1.6 0-3-.5-4-1.3v6.6a5.9 5.9 0 1 1-5.9-5.9c.3 0 .7 0 1 .1v3.1a2.8 2.8 0 1 0 1.9 2.7V3h3z"/></svg>',
+  ig: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.2" cy="6.8" r="1" fill="currentColor" stroke="none"/></svg>',
+  wa: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.2 14.2c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.4-.7-2.9-1.2-4.7-4.1-4.9-4.3-.1-.2-1.1-1.5-1.1-2.9s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.4 0 .6l-.4.6-.4.5c-.1.1-.3.3-.1.6.2.3.8 1.4 1.8 2.2 1.2 1.1 2.3 1.5 2.6 1.6.3.1.5.1.7-.1l1-1.2c.2-.3.4-.2.7-.1l2.1 1c.3.2.5.3.6.4 0 .1 0 .7-.2 1.2z"/></svg>',
+  call: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 2 .7 2.9a2 2 0 0 1-.5 2.1L8.1 10a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.9.5 2.9.7a2 2 0 0 1 1.6 1.9z"/></svg>',
+  arrow: '<svg class="lt-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="m9 5 7 7-7 7"/></svg>' };
+function serveLinkTree(req, res) {
+  const st = state.settings, base = siteBase(req);
+  const shop = st.shopName || 'Unique Ghoor';
+  const title = (st.linkTreeTitle || 'Link Tree') + ' | ' + shop;
+  const tagline = st.linkTreeTagline || 'কেক অর্ডার, ভিডিও আর অফার — যেখান থেকে খুশি ঘুরে আসুন';
+  const logo = st.logoUrl || '/logo.png';
+  const favicon = st.faviconUrl || '/logo.png';
+  const phone = st.whatsapp || st.phone || '';
+  let wa = String(phone).replace(/\D/g, ''); if (wa.startsWith('0')) wa = '880' + wa.slice(1);
+  const web = (st.websiteUrl || (base + '/')).replace(/\/?$/, '/') + '#shop';
+  const btn = (cls, href, icon, label, sub, ext) => href
+    ? `<a class="lt-btn ${cls}" href="${escHtml(href)}"${ext ? ' target="_blank" rel="noopener"' : ''}>${icon}<span>${escHtml(label)}${sub ? `<small>${escHtml(sub)}</small>` : ''}</span>${LT_ICONS.arrow}</a>` : '';
+  const font = ['Inter', 'Plus Jakarta Sans'].includes(st.englishFont) ? st.englishFont : 'Inter';
+  const html = `<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escHtml(title)}</title>
+<meta name="description" content="${escHtml(shop + ' — ' + tagline)}">
+<meta name="robots" content="index,follow">
+<link rel="canonical" href="${base}/link-tree">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="${escHtml(shop)}">
+<meta property="og:title" content="${escHtml(title)}">
+<meta property="og:description" content="${escHtml(tagline)}">
+<meta property="og:url" content="${base}/link-tree">
+<meta property="og:image" content="${escHtml(/^https:\/\//.test(logo) ? logo : base + '/logo.png')}">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="${escHtml(favicon)}">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css?v=20261222batch3">
+<style>body{font-family:"${font}","Hind Siliguri",system-ui,-apple-system,"Segoe UI","Noto Sans Bengali",sans-serif;font-size:${Math.min(20, Math.max(15, Number(st.baseFontSize) || 17))}px}</style>
+</head>
+<body>
+<main class="lt-page">
+  <div class="lt-wrap">
+    <a href="/" aria-label="${escHtml(shop)} ওয়েবসাইট"><img class="lt-logo" src="${escHtml(logo)}" alt="${escHtml(shop)} logo"></a>
+    <h1>${escHtml(shop)} — সব লিংক এক জায়গায়</h1>
+    <p class="lt-tagline">${escHtml(tagline)}</p>
+    <div class="linktree-card">
+      ${btn('lt-web', web, LT_ICONS.web, 'Website-এ কেক অর্ডার করুন', 'সব কেক, দাম ও অর্ডার এখানেই', false)}
+      ${btn('lt-fb', st.facebookUrl, LT_ICONS.fb, 'Facebook পেজ', 'ছবি, অফার ও আপডেট', true)}
+      ${btn('lt-tt', st.tiktokUrl, LT_ICONS.tt, 'TikTok', 'কেকের ভিডিও দেখুন', true)}
+      ${btn('lt-ig', st.instagramUrl, LT_ICONS.ig, 'Instagram', 'ছবি ও স্টোরি', true)}
+      ${phone ? btn('lt-wa', 'https://wa.me/' + wa + '?text=' + encodeURIComponent('আসসালামু আলাইকুম, কেক অর্ডার করতে চাই'), LT_ICONS.wa, 'WhatsApp-এ অর্ডার', phone, true) : ''}
+      ${phone ? btn('lt-call', 'tel:' + phone.replace(/\s/g, ''), LT_ICONS.call, 'কল করুন', phone, false) : ''}
+    </div>
+    <a class="lt-back" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>ওয়েবসাইটে ফিরুন</a>
+    <p class="lt-foot">© ${escHtml(shop)} · সাভার</p>
+  </div>
+</main>
+</body>
+</html>`;
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+  res.end(html);
+}
+
 // ---------- static ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json' };
 function serveStatic(req, res, url) {
   let p = decodeURIComponent(url.pathname);
   if (p === '/robots.txt') return serveRobots(req, res);
+  if (p === '/google07bd7745365af63b.html') { // Google Search Console verification — keep permanently
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    return res.end('google-site-verification: google07bd7745365af63b.html');
+  }
+  if (p === '/links') { res.writeHead(301, { Location: '/link-tree' }); return res.end(); }
+  if (p === '/link-tree' || p === '/link-tree/') return serveLinkTree(req, res);
   if (p === '/sitemap.xml') return serveSitemap(req, res);
   if (p === '/' || p === '/index.html') return serveIndex(req, res);
   if (p === '/admin') p = '/admin.html';

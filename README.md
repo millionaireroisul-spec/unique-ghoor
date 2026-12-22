@@ -1,6 +1,6 @@
 # Unique Ghoor — কেকের ওয়েবসাইট
 
-Unique Ghoor-এর proper cake ecommerce website: link-tree social বাটন (Facebook/TikTok/Instagram) সহ একই ওয়েবসাইটে কেকের দোকান। কাস্টমার কেক দেখে সাইজ/ফ্লেভার বেছে অর্ডার করতে পারে (ক্যাশ অন ডেলিভারি), আর মালিক Admin Panel থেকে প্রোডাক্ট, ছবি/ভিডিও, দাম, অর্ডার, সেটিংস সব চালাতে পারে। কোনো Muse watermark নেই।
+Unique Ghoor-এর proper cake ecommerce website: আলাদা **Link Tree পেজ** (`/link-tree`, logo সহ Website/Facebook/TikTok/Instagram/WhatsApp/Call বাটন) আর একই ওয়েবসাইটে কেকের দোকান। হোমপেজে বড় link-tree ব্লক নেই — মেনু/ফুটার থেকে Link Tree পেজে যাওয়া যায়। কাস্টমার কেক দেখে সাইজ/ফ্লেভার বেছে অর্ডার করতে পারে (ক্যাশ অন ডেলিভারি), আর মালিক Admin Panel থেকে প্রোডাক্ট, ছবি/ভিডিও, দাম, অর্ডার, সেটিংস সব চালাতে পারে। কোনো Muse watermark নেই।
 
 ## লোকালে চালানো
 
@@ -46,3 +46,10 @@ npm test
 - `public/admin.html`, `public/admin.js`, `public/admin.css` — Admin Panel
 - `public/logo.png`, `public/seed/` — logo ও starter ছবি
 - `test/run-tests.js` — `npm test`
+
+## Google verification — মুছবেন না
+
+Google Search Console-এর মালিকানা যাচাইয়ের জন্য হোমপেজের `<head>`-এ
+`google-site-verification` meta tag আর `/google07bd7745365af63b.html` রুট
+(`server.js`-এ) বসানো আছে। **দুটোই স্থায়ীভাবে রাখতে হবে** — মুছলে Search
+Console-এ verification বাতিল হয়ে যাবে।

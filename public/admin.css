@@ -131,3 +131,19 @@ padding:14px 25px;border-radius:980px;font-weight:600;z-index:90;transition:tran
 }
 .toast{visibility:hidden;opacity:0}
 .toast.show{visibility:visible;opacity:1}
+
+/* batch2: password eye, user rows, mobile tap targets */
+.pw-wrap{position:relative}
+.pw-wrap input{width:100%;padding-right:56px}
+.eye-btn{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:44px;height:44px;border:0;
+  background:none;border-radius:980px;display:flex;align-items:center;justify-content:center;color:var(--muted,#6e6e73)}
+.eye-btn:hover{background:rgba(20,83,45,.08);color:var(--ink,#1d1d1f)}
+.eye-btn svg{width:22px;height:22px}
+.user-row{flex-wrap:wrap}
+.user-edit{margin:10px 0 16px}
+.btn-sm{min-height:44px}
+.check{min-height:44px}
+@media(max-width:640px){
+  .user-row .btn{flex:1}
+  .row-item{gap:10px}
+}

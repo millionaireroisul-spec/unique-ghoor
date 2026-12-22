@@ -5,7 +5,7 @@ const taka = n => '৳' + Number(n || 0).toLocaleString('en-IN');
 const STATUS = { new: 'নতুন', confirmed: 'কনফার্ম', making: 'বানানো হচ্ছে', delivered: 'ডেলিভারি হয়েছে', cancelled: 'বাতিল' };
 let tab = 'dashboard';
 let orderQuery = '';
-let adminEmail = '';
+let adminEmail = '', adminRole = '', adminName = '';
 let products = [], orders = [], settings = null, editing = null, orderFilter = '';
 
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 2800); }
@@ -16,10 +16,31 @@ async function api(path, opts = {}) {
   return data;
 }
 
+const EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>';
+function pwField(label, name, attrs = '') {
+  return `<div class="field"><label>${label}</label><div class="pw-wrap">
+    <input type="password" name="${name}" ${attrs}>
+    <button type="button" class="eye-btn" data-eye aria-label="Password দেখুন/লুকান">${EYE}</button></div></div>`;
+}
+function bindEyes(scope) {
+  (scope || document).querySelectorAll('[data-eye]').forEach(b => b.onclick = () => {
+    const inp = b.parentElement.querySelector('input');
+    inp.type = inp.type === 'password' ? 'text' : 'password';
+    inp.focus();
+  });
+}
+const fmtDate = iso => iso ? new Date(iso).toLocaleString('bn-BD', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
+
 async function boot() {
   const me = await api('/api/admin/me').catch(() => ({ admin: false, configured: true }));
-  adminEmail = me.email || '';
+  adminEmail = me.email || ''; adminRole = me.role || ''; adminName = me.name || '';
   if (!me.admin) return renderLogin(me.configured);
+  if (new URLSearchParams(location.search).get('new') === '1') {
+    tab = 'products';
+    editing = { id: null, name: '', category: 'জন্মদিনের কেক', description: '', flavours: [], available: true,
+      featured: false, sizes: [{ label: '1 পাউন্ড', price: '', regularPrice: '' }], media: [] };
+    history.replaceState(null, '', '/admin');
+  }
   renderShell();
 }
 async function doLogout() { await api('/api/admin/logout', { method: 'POST' }); location.reload(); }
@@ -28,17 +49,29 @@ function renderLogin(configured) {
   $('#app').innerHTML = `<div class="login-wrap"><div class="card login">
     <img src="/logo.png" alt="Unique Ghoor">
     <h2 style="margin-bottom:8px">Admin Panel</h2>
-    <p class="muted">Unique Ghoor দোকান চালাতে password দিয়ে login করুন।</p>
+    <p class="muted">Owner শুধু password দিয়ে, আর অন্য admin-রা email + password দিয়ে login করুন।</p>
     ${configured ? '' : '<div class="err">Admin password সেট করা হয়নি। Render-এ ADMIN_PASSWORD env var সেট করুন, তারপর আবার আসুন।</div>'}
     <form id="loginForm">
-      <div class="field"><label>Password</label><input type="password" name="password" required autocomplete="current-password"></div>
+      <div class="field"><label>Email (শুধু অন্য admin-দের জন্য, Owner-এর লাগবে না)</label>
+        <input type="email" name="email" autocomplete="username" placeholder="you@example.com"></div>
+      ${pwField('Password', 'password', 'required autocomplete="current-password"')}
       <div id="loginErr"></div>
       <button class="btn btn-orange btn-block" type="submit" ${configured ? '' : 'disabled'}>Login করুন</button>
     </form></div></div>`;
+  bindEyes($('#loginForm'));
   $('#loginForm').onsubmit = async e => {
     e.preventDefault();
     try {
-      await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ password: new FormData(e.target).get('password') }) });
+      const fd = new FormData(e.target);
+      const me = await api('/api/admin/login', { method: 'POST',
+        body: JSON.stringify({ email: fd.get('email') || '', password: fd.get('password') }) });
+      adminEmail = me.email || ''; adminRole = me.role || '';
+      if (new URLSearchParams(location.search).get('new') === '1') {
+        tab = 'products';
+        editing = { id: null, name: '', category: 'জন্মদিনের কেক', description: '', flavours: [], available: true,
+          featured: false, sizes: [{ label: '1 পাউন্ড', price: '', regularPrice: '' }], media: [] };
+        history.replaceState(null, '', '/admin');
+      }
       renderShell();
     } catch (err) { $('#loginErr').innerHTML = `<div class="err">${esc(err.message)}</div>`; }
   };
@@ -86,7 +119,7 @@ function renderShell() {
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
         </button>
         <b>Unique Ghoor</b>
-        <span class="sp">${esc(adminEmail || 'Admin')}</span>
+        <span class="sp">${esc(adminEmail || adminName || 'Admin')}${adminRole && adminEmail ? ' · ' + (adminRole === 'owner' ? 'Owner' : 'Admin') : ''}</span>
       </div>
       <div class="content" id="panel"><p>লোড হচ্ছে…</p></div>
     </div>
@@ -406,6 +439,35 @@ async function renderTheme() {
     ${[['showTopSelling', 'সবচেয়ে বেশি বিক্রিত কেক'], ['showOffers', 'অফারের কেক'], ['showCourse', 'কেক কোর্স'],
        ['showReviews', 'কাস্টমার রিভিউ'], ['showBlog', 'ব্লগ']].map(([k, l]) =>
       `<label class="check"><input type="checkbox" name="${k}" ${s[k] !== false ? 'checked' : ''}> ${l}</label>`).join('')}
+    <h3 style="margin-top:28px">Logo, Favicon ও Font</h3>
+    <div class="grid2">
+      ${imgField('logoUrl', s.logoUrl, 'Logo ছবি')}
+      ${imgField('faviconUrl', s.faviconUrl, 'Favicon ছবি')}
+    </div>
+    <div class="grid2">
+      <div class="field"><label>বাংলা Font</label><input value="Hind Siliguri" disabled></div>
+      <div class="field"><label>English Font</label><select name="englishFont">
+        <option ${s.englishFont === 'Inter' ? 'selected' : ''}>Inter</option>
+        <option ${s.englishFont === 'Plus Jakarta Sans' ? 'selected' : ''}>Plus Jakarta Sans</option></select></div>
+      <div class="field"><label>লেখার সাইজ (15–20)</label><input name="baseFontSize" type="number" min="15" max="20" value="${esc(s.baseFontSize || 17)}"></div>
+      <div class="field"><label>Checkout button রঙ</label><input name="checkoutColor" type="color" value="${esc(s.checkoutColor || '#e86a17')}"></div>
+    </div>
+    <h3 style="margin-top:28px">Button-এর লেখা</h3>
+    <div class="grid2">
+      <div class="field"><label>Order button</label><input name="orderBtnText" value="${esc(s.orderBtnText || 'অর্ডার করুন')}"></div>
+      <div class="field"><label>Add to cart button</label><input name="addCartText" value="${esc(s.addCartText || 'ADD TO CART')}"></div>
+      <div class="field"><label>Buy now button</label><input name="buyNowText" value="${esc(s.buyNowText || 'BUY NOW')}"></div>
+      <div class="field"><label>WhatsApp button</label><input name="whatsappBtnText" value="${esc(s.whatsappBtnText || 'Order On WhatsApp')}"></div>
+      <div class="field"><label>Call button</label><input name="callBtnText" value="${esc(s.callBtnText || 'Call For Order')}"></div>
+      <div class="field"><label>Checkout button</label><input name="checkoutBtnText" value="${esc(s.checkoutBtnText || 'CHECKOUT')}"></div>
+    </div>
+    <h3 style="margin-top:28px">AI Chat Assistant</h3>
+    <label class="check"><input type="checkbox" name="chatEnabled" ${s.chatEnabled !== false ? 'checked' : ''}> ওয়েবসাইটে chat assistant চালু</label>
+    <div class="field"><label>Assistant-এর নাম</label><input name="chatName" value="${esc(s.chatName || 'Unique Ghoor সহকারী')}"></div>
+    <div class="field"><label>প্রথম শুভেচ্ছা বার্তা</label><textarea name="chatGreeting" rows="2">${esc(s.chatGreeting || '')}</textarea></div>
+    <div class="field"><label>নিজের তৈরি উত্তর (প্রতি লাইনে: keyword | উত্তর)</label>
+      <textarea name="chatQuickAnswers" rows="4" placeholder="ডেলিভারি সময় | সকাল ৯টা থেকে রাত ৯টা পর্যন্ত ডেলিভারি হয়">${esc((s.chatQuickAnswers || []).map(q => q.q + ' | ' + q.a).join('\n'))}</textarea>
+      <div class="help">কাস্টমারের প্রশ্নে keyword থাকলে এই উত্তর যাবে। বাকি উত্তর কেকের আসল দাম/সেটিংস থেকে নিজে নিজে তৈরি হয়।</div></div>
     <h3 style="margin-top:28px">Banner slider</h3>
     <div class="help">হোমপেজের বড় ব্যানারগুলো একটার পর একটা slide হবে। ছবি আপলোড করুন বা লিংক দিন, লেখা বদলান, কোন ক্যাটাগরিতে যাবে বেছে দিন।</div>
     <div id="slideRows"></div>
@@ -437,6 +499,7 @@ async function renderTheme() {
     slideData.forEach((b, i) => { const el = document.getElementById('slideImg' + i); if (el) b.image = el.value; b.link = '#shop'; });
   };
   renderSlides();
+  bindImgUploads($('#themeForm'));
   $('#addSlide').onclick = () => { collectSlides(); slideData.push({ title: '', subtitle: '', image: '', category: '', link: '#shop' }); renderSlides(); };
   document.querySelectorAll('#presets .swatch').forEach(sw => sw.onclick = () => {
     document.querySelectorAll('#presets .swatch').forEach(x => x.classList.remove('active'));
@@ -452,6 +515,14 @@ async function renderTheme() {
       primaryColor: fd.get('primaryColor'), accentColor: fd.get('accentColor'),
       showTopSelling: !!fd.get('showTopSelling'), showOffers: !!fd.get('showOffers'),
       showCourse: !!fd.get('showCourse'), showReviews: !!fd.get('showReviews'), showBlog: !!fd.get('showBlog'),
+      logoUrl: document.getElementById('logoUrl').value, faviconUrl: document.getElementById('faviconUrl').value,
+      englishFont: fd.get('englishFont'), baseFontSize: fd.get('baseFontSize'), checkoutColor: fd.get('checkoutColor'),
+      orderBtnText: fd.get('orderBtnText'), addCartText: fd.get('addCartText'), buyNowText: fd.get('buyNowText'),
+      whatsappBtnText: fd.get('whatsappBtnText'), callBtnText: fd.get('callBtnText'), checkoutBtnText: fd.get('checkoutBtnText'),
+      chatEnabled: !!fd.get('chatEnabled'), chatName: fd.get('chatName'), chatGreeting: fd.get('chatGreeting'),
+      chatQuickAnswers: String(fd.get('chatQuickAnswers') || '').split('\n').map(line => {
+        const i = line.indexOf('|'); return i < 0 ? null : { q: line.slice(0, i).trim(), a: line.slice(i + 1).trim() };
+      }).filter(Boolean),
       bannerSlides: slideData
     }, $('#themeMsg'));
   };
@@ -635,6 +706,15 @@ async function renderStore() {
       <div class="field"><label>bKash নির্দেশনা (checkout-এ দেখাবে)</label><input name="bkashInstructions" value="${esc(s.bkashInstructions || '')}" placeholder="Send Money করে TrxID WhatsApp-এ পাঠান"></div>
     </div>
   </div>
+  <div class="card"><h3>Link-tree ও Social লিংক</h3>
+    <div class="help">হোমপেজ, মেনু আর ফুটারের বড় বাটনগুলোতে এই লিংকগুলো যাবে।</div>
+    <div class="grid2">
+      <div class="field"><label>Website লিংক</label><input name="websiteUrl" value="${esc(s.websiteUrl || 'https://uniqueghoor.onrender.com/')}"></div>
+      <div class="field"><label>Facebook লিংক</label><input name="facebookUrl" value="${esc(s.facebookUrl || '')}"></div>
+      <div class="field"><label>TikTok লিংক</label><input name="tiktokUrl" value="${esc(s.tiktokUrl || '')}"></div>
+      <div class="field"><label>Instagram লিংক</label><input name="instagramUrl" value="${esc(s.instagramUrl || '')}"></div>
+    </div>
+  </div>
   <div class="card"><h3>SEO (Google-এ দেখানোর জন্য)</h3>
     <div class="field"><label>SEO Title</label><input name="seoTitle" value="${esc(s.seoTitle || '')}" placeholder="Unique Ghoor — সাভারে কেক অর্ডার ও হোম ডেলিভারি"></div>
     <div class="field"><label>SEO Description</label><textarea name="seoDescription" rows="2" placeholder="জন্মদিনের কেক, চকলেট, ভ্যানিলা, রেড ভেলভেট — সাভারে হোম ডেলিভারি, ক্যাশ অন ডেলিভারি।">${esc(s.seoDescription || '')}</textarea></div>
@@ -709,7 +789,8 @@ async function renderStore() {
     const fd = new FormData(e.target);
     const payload = {};
     ['shopName','address','phone','whatsapp','deliveryAreas','bkashNumber','bkashInstructions',
-     'seoTitle','seoDescription','fbPixelId','ga4Id','gtmId','tiktokPixelId','metaTestEventCode']
+     'seoTitle','seoDescription','fbPixelId','ga4Id','gtmId','tiktokPixelId','metaTestEventCode',
+     'websiteUrl','facebookUrl','tiktokUrl','instagramUrl']
       .forEach(k => payload[k] = fd.get(k));
     payload.deliveryCharge = fd.get('deliveryCharge');
     payload.freeDeliveryMin = fd.get('freeDeliveryMin');
@@ -722,33 +803,74 @@ async function renderStore() {
   };
 }
 
-// ---------- Email & Password ----------
+// ---------- Email & Password + multiple admin users ----------
 async function renderAccount() {
-  settings = await api('/api/admin/settings');
+  const [acc, st] = await Promise.all([api('/api/admin/account'), api('/api/admin/settings')]);
+  settings = st;
+  const isOwner = acc.role === 'owner';
+  const userRow = u => `<div class="row-item user-row">
+      <div class="grow"><b>${esc(u.name || 'Admin')}</b>
+        <span class="pill ${u.active ? '' : 'off'}">${u.active ? 'চালু' : 'বন্ধ'}</span>
+        <div class="muted">${esc(u.email)} · Password: ${esc(u.passwordMasked)} ·
+        শেষ বদল: ${fmtDate(u.passwordChangedAt)} · শেষ login: ${fmtDate(u.lastLoginAt)}</div></div>
+      <button type="button" class="btn btn-outline btn-sm" data-user-edit="${esc(u.id)}">এডিট</button>
+      <button type="button" class="btn btn-outline btn-sm" data-user-reset="${esc(u.id)}">Password reset</button>
+      <button type="button" class="btn btn-danger btn-sm" data-user-del="${esc(u.id)}">ডিলিট</button>
+    </div><div id="userForm-${esc(u.id)}"></div>`;
   $('#panel').innerHTML = `<h2>Email &amp; Password</h2>
-  <div class="card"><h3>Owner email</h3>
-    <form id="emailForm">
-      <div class="field"><label>Email</label><input name="adminEmail" type="email" value="${esc(settings.adminEmail || '')}" placeholder="you@example.com"></div>
+  <div class="card"><h3>${isOwner ? 'Owner account' : 'আপনার account'}</h3>
+    <div class="help"><b>Password কেন দেখা যায় না:</b> নিরাপত্তার জন্য password আসল আকারে কোথাও সেভ হয় না —
+    তালা দেওয়া (hashed) আকারে থাকে, তাই <b>admin নিজেও কারো password দেখতে পারে না</b>, শুধু মিলিয়ে দেখা যায়।
+    Password ভুলে গেলে নতুন password সেট (reset) করে দিতে হয়। নতুন password লেখার সময় চোখের বাটনে চাপ দিলে
+    নিজের লেখাটা দেখে নিতে পারবেন।</div>
+    <div class="row-item"><div class="grow">
+      <b>${esc(isOwner ? (acc.ownerEmail || 'Owner') : (acc.name || acc.email))}</b>
+      <span class="pill">${isOwner ? 'Owner' : 'Admin'}</span>
+      <div class="muted">${isOwner ? esc(acc.ownerEmail || 'Email সেট করা হয়নি') : esc(acc.email)} ·
+      Password: ${esc(acc.passwordMasked)}${isOwner
+        ? ' · শেষ বদল: ' + fmtDate(acc.ownerPasswordChangedAt) +
+          (acc.ownerPasswordSource === 'panel' ? ' (এই প্যানেল থেকে সেট করা)' : ' (Render-এ সেট করা)')
+        : ''}</div>
+    </div></div>
+    ${isOwner ? `<form id="emailForm" style="margin-top:16px">
+      <div class="field"><label>Owner email (এই email + password দিয়েও login হবে)</label>
+      <input name="adminEmail" type="email" value="${esc(settings.adminEmail || '')}" placeholder="you@example.com"></div>
       <button type="submit" class="btn btn-orange">Email সেভ করুন</button>
-    </form>
+    </form>` : '<div class="help">Email, password আর অন্য admin যোগ করা — এগুলো শুধু Owner করতে পারবেন।</div>'}
   </div>
-  <div class="card"><h3>Admin password বদলান</h3>
-    <div class="help">এখানে password বদলালে নতুন password ডাটাবেসে নিরাপদভাবে (salted hash) সেভ হবে এবং
-    <b>এরপর থেকে এটাই login password</b> — Render-এর পুরনো ADMIN_PASSWORD আর কাজ করবে না।
-    ${settings.adminPasswordSetInDb ? 'এখন ডাটাবেসের password-টাই চালু আছে।' : 'এখন Render-এর ADMIN_PASSWORD দিয়ে login হচ্ছে।'}
-    Password ভুলে গেলে ডাটাবেস থেকে hash মুছতে হবে, তাই নতুন password মনে রাখুন।</div>
+  ${isOwner ? `<div class="card"><h3>Owner password বদলান</h3>
+    <div class="help">এখানে password বদলালে নতুন password তালা দিয়ে (salted hash) সেভ হবে এবং
+    <b>এরপর থেকে এটাই login password</b> — Render-এর পুরনো ADMIN_PASSWORD আর কাজ করবে না। নতুন password মনে রাখুন।</div>
     <form id="pwForm">
-      <div class="field"><label>বর্তমান password</label><input name="currentPassword" type="password" required autocomplete="current-password"></div>
-      <div class="field"><label>নতুন password (কমপক্ষে 8 অক্ষর)</label><input name="newPassword" type="password" required minlength="8" autocomplete="new-password"></div>
-      <div class="field"><label>নতুন password আবার লিখুন</label><input name="confirmPassword" type="password" required minlength="8" autocomplete="new-password"></div>
+      ${pwField('বর্তমান password', 'currentPassword', 'required autocomplete="current-password"')}
+      ${pwField('নতুন password (কমপক্ষে 8 অক্ষর)', 'newPassword', 'required minlength="8" autocomplete="new-password"')}
+      ${pwField('নতুন password আবার লিখুন', 'confirmPassword', 'required minlength="8" autocomplete="new-password"')}
       <div id="pwMsg"></div>
       <button type="submit" class="btn btn-orange">Password বদলান</button>
     </form>
-  </div>`;
+  </div>
+  <div class="card"><h3>অন্য Admin-রা (email + password)</h3>
+    <div class="help">যাকে admin বানাবেন, তার email আর একটা password আপনি সেট করে দিন — সে ওই email + password দিয়ে
+    এই প্যানেলে login করে দোকান চালাতে পারবে। কাউকে বন্ধ (inactive) করলে বা password reset করলে তার চলতি login
+    সাথে সাথে বন্ধ হয়ে যাবে। Pixel/tracking আর user ব্যবস্থাপনা শুধু Owner-এর হাতে থাকবে।</div>
+    <div id="userList">${acc.users.map(userRow).join('') || '<p class="muted">এখনো অন্য admin যোগ করা হয়নি।</p>'}</div>
+    <h3 style="margin-top:24px">নতুন Admin যোগ করুন</h3>
+    <form id="addUserForm">
+      <div class="grid2">
+        <div class="field"><label>নাম</label><input name="name" placeholder="যেমন: রফিক"></div>
+        <div class="field"><label>Email *</label><input name="email" type="email" required placeholder="rafiq@example.com"></div>
+      </div>
+      ${pwField('Password সেট করুন (কমপক্ষে 8 অক্ষর) *', 'password', 'required minlength="8" autocomplete="new-password"')}
+      <div id="addUserMsg"></div>
+      <button type="submit" class="btn btn-orange">Admin যোগ করুন</button>
+    </form>
+  </div>` : ''}`;
+  bindEyes($('#panel'));
+  if (!isOwner) return;
   $('#emailForm').onsubmit = async e => {
     e.preventDefault();
     const email = new FormData(e.target).get('adminEmail');
-    if (await saveSettings({ adminEmail: email })) { adminEmail = email; renderShell(); }
+    if (await saveSettings({ adminEmail: email })) { adminEmail = email; toast('Email সেভ হয়েছে'); renderAccount(); }
   };
   $('#pwForm').onsubmit = async e => {
     e.preventDefault();
@@ -759,10 +881,64 @@ async function renderAccount() {
     try {
       await api('/api/admin/password', { method: 'POST', body: JSON.stringify({
         currentPassword: fd.get('currentPassword'), newPassword: fd.get('newPassword') }) });
-      $('#pwMsg').innerHTML = '<div class="ok">Password বদলে গেছে। পরেরবার নতুন password দিয়ে login করুন।</div>';
-      e.target.reset(); toast('Password বদলে গেছে');
+      toast('Password বদলে গেছে'); renderAccount();
     } catch (err) { $('#pwMsg').innerHTML = `<div class="err">${esc(err.message)}</div>`; }
   };
+  $('#addUserForm').onsubmit = async e => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      await api('/api/admin/users', { method: 'POST', body: JSON.stringify({
+        name: fd.get('name'), email: fd.get('email'), password: fd.get('password') }) });
+      toast('Admin যোগ হয়েছে'); renderAccount();
+    } catch (err) { $('#addUserMsg').innerHTML = `<div class="err">${esc(err.message)}</div>`; }
+  };
+  const byId = id => acc.users.find(u => u.id === id);
+  document.querySelectorAll('[data-user-del]').forEach(b => b.onclick = async () => {
+    const u = byId(b.dataset.userDel);
+    if (!confirm('"' + (u.name || u.email) + '" admin ডিলিট করবেন? সে আর login করতে পারবে না।')) return;
+    await api('/api/admin/users/' + encodeURIComponent(u.id), { method: 'DELETE' });
+    toast('ডিলিট হয়েছে'); renderAccount();
+  });
+  document.querySelectorAll('[data-user-edit]').forEach(b => b.onclick = () => {
+    const u = byId(b.dataset.userEdit), box = document.getElementById('userForm-' + u.id);
+    box.innerHTML = `<form class="card user-edit" style="box-shadow:none;border:1px solid var(--line)">
+      <div class="grid2">
+        <div class="field"><label>নাম</label><input name="name" value="${esc(u.name || '')}"></div>
+        <div class="field"><label>Email</label><input name="email" type="email" value="${esc(u.email)}"></div>
+      </div>
+      <label class="check"><input type="checkbox" name="active" ${u.active ? 'checked' : ''}> চালু (বন্ধ করলে login করতে পারবে না)</label>
+      <div class="actions"><button type="submit" class="btn btn-orange btn-sm">সেভ করুন</button>
+      <button type="button" class="btn btn-outline btn-sm" data-cancel>বাতিল</button></div></form>`;
+    box.querySelector('[data-cancel]').onclick = () => { box.innerHTML = ''; };
+    box.querySelector('form').onsubmit = async e => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      try {
+        await api('/api/admin/users/' + encodeURIComponent(u.id), { method: 'PUT', body: JSON.stringify({
+          name: fd.get('name'), email: fd.get('email'), active: !!fd.get('active') }) });
+        toast('সেভ হয়েছে'); renderAccount();
+      } catch (err) { toast(err.message); }
+    };
+  });
+  document.querySelectorAll('[data-user-reset]').forEach(b => b.onclick = () => {
+    const u = byId(b.dataset.userReset), box = document.getElementById('userForm-' + u.id);
+    box.innerHTML = `<form class="card user-edit" style="box-shadow:none;border:1px solid var(--line)">
+      ${pwField('নতুন password (কমপক্ষে 8 অক্ষর)', 'password', 'required minlength="8" autocomplete="new-password"')}
+      <div class="help">Reset করলে তার পুরনো password আর চলতি login দুটোই বন্ধ হয়ে যাবে। নতুন passwordটা তাকে জানিয়ে দিন।</div>
+      <div class="actions"><button type="submit" class="btn btn-orange btn-sm">Password reset করুন</button>
+      <button type="button" class="btn btn-outline btn-sm" data-cancel>বাতিল</button></div></form>`;
+    bindEyes(box);
+    box.querySelector('[data-cancel]').onclick = () => { box.innerHTML = ''; };
+    box.querySelector('form').onsubmit = async e => {
+      e.preventDefault();
+      try {
+        await api('/api/admin/users/' + encodeURIComponent(u.id) + '/reset-password',
+          { method: 'POST', body: JSON.stringify({ password: new FormData(e.target).get('password') }) });
+        toast('Password reset হয়েছে'); renderAccount();
+      } catch (err) { toast(err.message); }
+    };
+  });
 }
 
 boot();

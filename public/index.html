@@ -4,18 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Unique Ghoor — সাভারে কেক অর্ডার ও হোম ডেলিভারি</title>
-<meta name="description" content="Unique Ghoor — জন্মদিনের কেক, চকলেট ও ভ্যানিলা কেক, কেক স্লাইস আর কেক বানানোর কোর্স। সাভারে হোম ডেলিভারি, ক্যাশ অন ডেলিভারি।">
+<meta name="robots" content="index,follow">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Unique Ghoor">
+<meta name="twitter:card" content="summary_large_image">
+<!--SEO-INJECT-->
 <link rel="icon" href="/logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/styles.css?v=20261222apple3">
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css?v=20261222batch2">
 </head>
 <body>
 <div class="announce" id="announce">সাভারে হোম ডেলিভারি</div>
 <header>
   <div class="wrap header-in">
-    <a class="logo" href="/" aria-label="Unique Ghoor"><img src="/logo.png" alt="Ghoor logo"></a>
+    <a class="logo" href="/" aria-label="Unique Ghoor"><img id="siteLogo" src="/logo.png" alt="Ghoor logo"></a>
     <a class="brand" href="/">Unique Ghoor<small>কেক অর্ডার · সাভার</small></a>
     <div class="header-search">
       <input id="headerSearch" type="search" placeholder="কেক খুঁজুন…" aria-label="কেক খুঁজুন">
@@ -115,6 +119,8 @@
   </div>
 </section>
 
+<section class="wrap" id="linktreeSection"><div class="linktree" id="linktree"></div></section>
+
 <main>
   <div class="wrap">
     <div class="closed-notice" id="closedNotice" hidden>দোকান এখন বন্ধ আছে। অর্ডার করতে কল করুন: <span id="closedPhone"></span></div>
@@ -193,7 +199,12 @@
       <div class="course-img reveal"><img src="/seed/course.svg" alt="কেক বানানোর কোর্স"></div>
     </div>
   </section>
-</main>
+<section class="wrap section" id="seoText" aria-label="কেকের তালিকা ও দাম">
+      <h2>সাভারে কেক অর্ডার — Unique Ghoor</h2>
+      <p>Unique Ghoor থেকে জন্মদিনের কাস্টম কেক, চকলেট কেক, ভ্যানিলা কেক, রেড ভেলভেট কেক, রসমালাই কেক আর কেক স্লাইস অর্ডার করুন। হাফ পাউন্ড, 1 পাউন্ড, 2 পাউন্ড সাইজে পাওয়া যায়, কেকের উপর নিজের লেখাও দেওয়া যায়। সাভারে হোম ডেলিভারি, ক্যাশ অন ডেলিভারি। অর্ডার করতে কল বা WhatsApp করুন: 01796114166।</p>
+      <!--SEO-PRODUCTS-->
+    </section>
+  </main>
 
 <footer>
   <div class="wrap">
@@ -216,6 +227,7 @@
         </div>
       </div>
     </div>
+    <div class="linktree foot-linktree" id="footLinktree"></div>
     <div class="copy">© Unique Ghoor · সাভার</div>
   </div>
 </footer>
@@ -232,6 +244,7 @@
     <a href="#how" data-menu-link>কীভাবে অর্ডার করবেন</a>
     <a href="#course" data-menu-link>কেক কোর্স</a>
   </nav>
+  <div class="linktree menu-linktree" id="menuLinktree"></div>
   <div class="menu-social">
     <p>আমাদের পেজ</p>
     <a href="https://www.facebook.com/p/Unique-Ghoor-61597128201892/" target="_blank" rel="noopener">Facebook</a>
@@ -251,7 +264,7 @@
 </div>
 
 <aside class="drawer" id="cartDrawer" aria-label="কার্ট">
-  <div class="drawer-head"><h3>আপনার কার্ট</h3><button class="x" id="closeCart" type="button" aria-label="বন্ধ করুন"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="drawer-head cart-head"><h3>SHOPPING CART</h3><button class="cart-close" id="closeCart" type="button">Close <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M14 6l6 6-6 6"/></svg></button></div>
   <div class="drawer-body" id="cartBody"></div>
   <div class="drawer-foot" id="cartFoot"></div>
 </aside>
@@ -273,6 +286,6 @@
 </nav>
 <div class="modal" id="blogModal" role="dialog" aria-modal="true"><div class="modal-box" id="blogBox"></div></div>
 <div class="toast" id="toast"></div>
-<script src="/app.js?v=20261222apple3"></script>
+<script src="/app.js?v=20261222batch2"></script>
 </body>
 </html>

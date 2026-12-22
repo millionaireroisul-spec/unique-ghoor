@@ -245,6 +245,129 @@ async function req(method, p, body, cookie) {
     ok(vanRestored.sizes[0].price === 300 && vanRestored.sizes[0].regularPrice === null,
        'offer manager remove restores price');
 
+    // ---- batch2: SEO / Google indexing ----
+    r = await req('GET', '/robots.txt');
+    ok(r.status === 200 && String(r.data).includes('Allow: /') &&
+       String(r.data).includes('Sitemap: https://uniqueghoor.onrender.com/sitemap.xml'), 'robots.txt allows all + sitemap line');
+    const seoBlog = await req('POST', '/api/admin/blogs', { title: 'SEO পোস্ট', body: 'লেখা', status: 'published' }, cookie);
+    r = await req('GET', '/sitemap.xml');
+    ok(r.status === 200 && String(r.data).includes('<urlset') &&
+       String(r.data).includes('https://uniqueghoor.onrender.com/#product=red-velvet-cake') &&
+       String(r.data).includes('#blog=' + seoBlog.data.id), 'sitemap.xml has home, products, published blog');
+    await req('DELETE', '/api/admin/blogs/' + seoBlog.data.id, null, cookie);
+    r = await req('GET', '/');
+    const homeHtml = String(r.data);
+    ok(homeHtml.includes('rel="canonical" href="https://uniqueghoor.onrender.com/"') &&
+       homeHtml.includes('property="og:title"') && homeHtml.includes('name="twitter:card"') &&
+       homeHtml.includes('name="description"'), 'home has canonical + OG + Twitter + description meta');
+    ok(homeHtml.includes('"@type":"Bakery"') && homeHtml.includes('"@type":"Product"') &&
+       homeHtml.includes('"priceCurrency":"BDT"'), 'home JSON-LD Bakery + Product/Offer schema');
+    ok(homeHtml.includes('আমাদের কেক ও দাম') && homeHtml.includes('রেড ভেলভেট') && homeHtml.includes('৳500'),
+       'server-rendered SEO cake names/prices without JS');
+    ok(homeHtml.includes('id="linktree"') && homeHtml.includes('id="footLinktree"') && homeHtml.includes('id="menuLinktree"'),
+       'link-tree containers in hero, footer, menu');
+
+    // ---- batch2: related products + chat ----
+    r = await req('GET', '/api/related?ids=chocolate-cake');
+    ok(r.status === 200 && Array.isArray(r.data) && r.data.length > 0 &&
+       !r.data.some(p => p.id === 'chocolate-cake') && r.data.every(p => p.sizes.some(s => s.price > 0)),
+       'related excludes in-cart, priced only');
+    r = await req('POST', '/api/chat', { message: 'রেড ভেলভেট কেকের দাম কত?' });
+    ok(r.status === 200 && /টাকা/.test(r.data.reply) && r.data.productId === 'red-velvet-cake', 'chat answers product price from real data');
+    r = await req('POST', '/api/chat', { message: 'ডেলিভারি চার্জ কত?' });
+    ok(r.status === 200 && r.data.reply.includes('60'), 'chat answers delivery charge from settings');
+    r = await req('POST', '/api/chat', { message: 'অর্ডার করবো কিভাবে?' });
+    ok(r.status === 200 && /WhatsApp|অর্ডার/.test(r.data.reply), 'chat answers order how-to');
+    r = await req('POST', '/api/chat', { message: 'আজ আবহাওয়া কেমন?' });
+    ok(r.status === 200 && String(r.data.whatsapp).includes('wa.me/8801796114166'), 'chat fallback escalates to WhatsApp');
+
+    // ---- batch2: customiser settings save + validation ----
+    r = await req('PUT', '/api/admin/settings', { englishFont: 'Plus Jakarta Sans', baseFontSize: 18,
+      orderBtnText: 'এখনই অর্ডার', checkoutColor: '#c2540a', logoUrl: '/logo.png',
+      facebookUrl: 'https://www.facebook.com/p/Unique-Ghoor-61597128201892/',
+      chatEnabled: true, chatName: 'Ghoor সহকারী', chatGreeting: 'স্বাগতম!',
+      chatQuickAnswers: [{ q: 'খোলা কখন', a: 'সকাল ৯টা থেকে রাত ৯টা' }] }, cookie);
+    ok(r.status === 200 && r.data.englishFont === 'Plus Jakarta Sans' && r.data.baseFontSize === 18 &&
+       r.data.orderBtnText === 'এখনই অর্ডার' && r.data.chatQuickAnswers.length === 1,
+       'customiser settings (font/size/labels/chat) saved');
+    r = await req('GET', '/api/settings');
+    ok(r.data.chatName === 'Ghoor সহকারী' && r.data.facebookUrl.includes('facebook.com') &&
+       !('adminPasswordChangedAt' in r.data), 'public settings reflect customiser, no auth fields');
+    r = await req('POST', '/api/chat', { message: 'দোকান খোলা কখন?' });
+    ok(r.status === 200 && r.data.reply.includes('সকাল ৯টা'), 'chat uses owner quick answer');
+    r = await req('PUT', '/api/admin/settings', { englishFont: 'Comic Sans' }, cookie);
+    ok(r.status === 400, 'invalid english font rejected');
+    r = await req('PUT', '/api/admin/settings', { facebookUrl: 'javascript:alert(1)' }, cookie);
+    ok(r.status === 400, 'non-https social link rejected');
+    r = await req('PUT', '/api/admin/settings', { checkoutColor: 'red' }, cookie);
+    ok(r.status === 400, 'invalid checkout colour rejected');
+    await req('PUT', '/api/admin/settings', { chatEnabled: false }, cookie);
+    r = await req('POST', '/api/chat', { message: 'দাম কত?' });
+    ok(r.status === 404, 'chat disabled returns 404');
+    await req('PUT', '/api/admin/settings', { chatEnabled: true, englishFont: 'Inter', baseFontSize: 17,
+      orderBtnText: 'অর্ডার করুন', checkoutColor: '', chatQuickAnswers: [] }, cookie);
+
+    // ---- batch2: multiple admin users ----
+    r = await req('PUT', '/api/admin/settings', { adminEmail: 'owner@uniqueghoor.test' }, cookie);
+    ok(r.status === 200, 'owner email saved');
+    r = await req('POST', '/api/admin/users', { name: 'রফিক', email: 'rafiq@example.com', password: 'rafiq-pass-1' }, cookie);
+    ok(r.status === 201 && r.data.email === 'rafiq@example.com' && r.data.passwordMasked === '••••••••' &&
+       !JSON.stringify(r.data).includes('rafiq-pass-1') && !('passwordHash' in r.data),
+       'owner adds admin user, password masked/never returned');
+    const userId = r.data.id;
+    r = await req('POST', '/api/admin/users', { name: 'Dup', email: 'rafiq@example.com', password: 'whatever-123' }, cookie);
+    ok(r.status === 400, 'duplicate admin email rejected');
+    r = await req('POST', '/api/admin/users', { name: 'Bad', email: 'not-an-email', password: 'whatever-123' }, cookie);
+    ok(r.status === 400, 'invalid admin email rejected');
+    r = await req('POST', '/api/admin/users', { name: 'Short', email: 'short@example.com', password: '123' }, cookie);
+    ok(r.status === 400, 'short admin password rejected');
+    r = await req('GET', '/api/admin/account', null, cookie);
+    ok(r.status === 200 && r.data.role === 'owner' && r.data.users.length === 1 &&
+       r.data.passwordMasked === '••••••••' && !JSON.stringify(r.data).includes('rafiq-pass-1'),
+       'account shows masked passwords + user list to owner');
+    r = await req('POST', '/api/admin/login', { email: 'rafiq@example.com', password: 'rafiq-pass-1' });
+    ok(r.status === 200 && r.data.role === 'admin', 'admin user logs in with email+password');
+    const userCookie = (r.headers.get('set-cookie') || '').split(';')[0];
+    r = await req('GET', '/api/admin/me', null, userCookie);
+    ok(r.data.admin === true && r.data.role === 'admin' && r.data.email === 'rafiq@example.com',
+       'session identifies admin user');
+    r = await req('GET', '/api/admin/products', null, userCookie);
+    ok(r.status === 200, 'admin user can manage products');
+    r = await req('POST', '/api/admin/users', { name: 'X', email: 'x@example.com', password: 'whatever-123' }, userCookie);
+    ok(r.status === 403, 'non-owner cannot add admin users');
+    r = await req('PUT', '/api/admin/settings', { fbPixelId: '999999999' }, userCookie);
+    ok(r.status === 403, 'non-owner cannot change tracking secrets');
+    r = await req('POST', '/api/admin/password', { currentPassword: 'rafiq-pass-1', newPassword: 'hacked-123' }, userCookie);
+    ok(r.status === 403, 'non-owner cannot change owner password');
+    r = await req('GET', '/api/admin/account', null, userCookie);
+    ok(r.status === 200 && r.data.users.length === 0, 'non-owner does not see user list');
+    r = await req('POST', '/api/admin/login', { email: 'rafiq@example.com', password: 'wrong-pass' });
+    ok(r.status === 401, 'admin user wrong password refused');
+    // reset password kills old session + old password
+    r = await req('POST', '/api/admin/users/' + userId + '/reset-password', { password: 'rafiq-pass-2' }, cookie);
+    ok(r.status === 200 && !JSON.stringify(r.data).includes('rafiq-pass-2'), 'owner resets admin password');
+    r = await req('GET', '/api/admin/me', null, userCookie);
+    ok(r.data.admin === false, 'reset kills existing admin session');
+    r = await req('POST', '/api/admin/login', { email: 'rafiq@example.com', password: 'rafiq-pass-1' });
+    ok(r.status === 401, 'old admin password no longer works');
+    r = await req('POST', '/api/admin/login', { email: 'rafiq@example.com', password: 'rafiq-pass-2' });
+    ok(r.status === 200, 'new admin password works');
+    const userCookie2 = (r.headers.get('set-cookie') || '').split(';')[0];
+    // deactivate
+    r = await req('PUT', '/api/admin/users/' + userId, { active: false }, cookie);
+    ok(r.status === 200 && r.data.active === false, 'owner deactivates admin user');
+    r = await req('GET', '/api/admin/me', null, userCookie2);
+    ok(r.data.admin === false, 'deactivate kills admin session');
+    r = await req('POST', '/api/admin/login', { email: 'rafiq@example.com', password: 'rafiq-pass-2' });
+    ok(r.status === 401, 'inactive admin cannot login');
+    // owner email+password login still works, then delete user
+    r = await req('POST', '/api/admin/login', { email: 'owner@uniqueghoor.test', password: 'test-admin-pass' });
+    ok(r.status === 200 && r.data.role === 'owner', 'owner email+password login works');
+    r = await req('DELETE', '/api/admin/users/' + userId, null, cookie);
+    ok(r.status === 200, 'owner deletes admin user');
+    r = await req('GET', '/api/admin/users', null, cookie);
+    ok(r.status === 200 && r.data.length === 0, 'user list empty after delete');
+
     // password change: DB hash overrides env
     r = await req('POST', '/api/admin/password', { currentPassword: 'wrong', newPassword: 'newpass123' }, cookie);
     ok(r.status === 401, 'password change rejects wrong current');

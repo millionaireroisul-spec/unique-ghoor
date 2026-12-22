@@ -16,7 +16,8 @@ const DEFAULT_SETTINGS = {
   deliveryCharge: 80,
   freeDeliveryMin: 0,
   phone: '01796114166',
-  whatsapp: '01796114166',
+  whatsapp: '01313849857',
+  whatsappNumberMigrated20261222: false,
   announcement: 'সাভারে হোম ডেলিভারি — কাস্টম কেকের অর্ডার অন্তত 1 দিন আগে দিন',
   shopOpen: true,
   deliveryAreas: 'সাভার ও আশেপাশের এলাকা',
@@ -26,7 +27,8 @@ const DEFAULT_SETTINGS = {
   heroHeadline: 'কেকটা হোক ঠিক মনের মতো।',
   heroSubtext: 'জন্মদিনের কাস্টম কেক, চকলেট, ভ্যানিলা আর স্লাইস কেক — পছন্দের সাইজ আর ফ্লেভারে অর্ডার করুন। সাভারে হোম ডেলিভারি, টাকা ডেলিভারির সময়।',
   primaryColor: '#14532d', accentColor: '#e86a17',
-  showTopSelling: true, showOffers: true, showCourse: true, showReviews: true, showBlog: true,
+  showTopSelling: true, showOffers: true,
+  featuredCategoriesTitle: 'Featured Categories', topSellingTitle: 'Top Selling Products', showCourse: true, showReviews: true, showBlog: true,
   bannerSlides: [],
   // payment
   codEnabled: true, bkashEnabled: false, bkashNumber: '', bkashInstructions: '',
@@ -53,7 +55,7 @@ const DEFAULT_SETTINGS = {
   // auth (salted hash, never returned by any API)
   adminPasswordHash: '', adminPasswordChangedAt: ''
 };
-const SECRET_SETTING_KEYS = ['metaCapiToken', 'adminPasswordHash', 'adminPasswordChangedAt'];
+const SECRET_SETTING_KEYS = ['metaCapiToken', 'adminPasswordHash', 'adminPasswordChangedAt', 'whatsappNumberMigrated20261222'];
 function publicSettings() {
   const out = { ...state.settings };
   for (const k of SECRET_SETTING_KEYS) delete out[k];
@@ -124,6 +126,14 @@ function missingSeeds(existing) {
 let state = { products: [], orders: [], settings: { ...DEFAULT_SETTINGS }, categories: [], coupons: [], reviews: [], blogs: [], adminUsers: [] };
 let pool = null;
 
+// One-time: WhatsApp moved to 01313849857 (2026-12-22). Call phone and bKash stay as set.
+function migrateWhatsappNumber() {
+  if (state.settings.whatsappNumberMigrated20261222) return false;
+  const cur = String(state.settings.whatsapp || '').replace(/\D/g, '');
+  if (!cur || cur === '01796114166' || cur === '8801796114166') state.settings.whatsapp = '01313849857';
+  state.settings.whatsappNumberMigrated20261222 = true;
+  return true;
+}
 async function initStore() {
   if (DATABASE_URL) {
     const { Pool } = require('pg');
@@ -142,7 +152,7 @@ async function initStore() {
       state.products.push(prod);
       await persistProduct(prod);
     }
-    if (!s.rows.length) await persistSettings();
+    if (migrateWhatsappNumber() || !s.rows.length) await persistSettings();
     const cols = await pool.query('SELECT name, data FROM unique_ghoor_collections');
     for (const row of cols.rows) if (['categories', 'coupons', 'reviews', 'blogs', 'adminUsers'].includes(row.name)) state[row.name] = row.data || [];
     if (!state.categories.length) { state.categories = JSON.parse(JSON.stringify(DEFAULT_CATEGORIES)); await persistCollection('categories'); }
@@ -160,6 +170,7 @@ async function initStore() {
         state.adminUsers = raw.adminUsers || [];
       } catch (e) { console.error('data file read failed, starting fresh', e.message); }
     }
+    migrateWhatsappNumber();
     state.products.push(...missingSeeds(state.products));
     if (!state.categories.length) state.categories = JSON.parse(JSON.stringify(DEFAULT_CATEGORIES));
     persistLocal();
@@ -458,7 +469,7 @@ function chatAnswer(message) {
       'চাইলে WhatsApp-এও অর্ডার করতে পারবেন: ' + (st.whatsapp || st.phone), whatsapp: wa };
   }
   if (has('phone', 'নম্বর', 'কল', 'যোগাযোগ', 'whatsapp', 'হোয়াটসঅ্যাপ', 'address', 'ঠিকানা', 'কোথায়')) {
-    return { reply: 'কল / WhatsApp: ' + st.phone + '। ঠিকানা: ' + (st.address || 'সাভার') +
+    return { reply: 'কল: ' + st.phone + '। WhatsApp: ' + (st.whatsapp || st.phone) + '। ঠিকানা: ' + (st.address || 'সাভার') +
       '। ডেলিভারি এলাকা: ' + st.deliveryAreas + '।', whatsapp: wa };
   }
   const prod = findProduct();
@@ -745,7 +756,7 @@ async function handleApi(req, res, url) {
         const boolField = (k) => { if (body[k] != null) s[k] = !!body[k]; };
         numField('deliveryCharge'); numField('freeDeliveryMin');
         ['phone','whatsapp','announcement','deliveryAreas','shopName','address','adminEmail',
-         'heroHeadline','heroSubtext','bkashNumber','bkashInstructions','seoTitle','seoDescription','linkTreeTitle','linkTreeTagline',
+         'heroHeadline','heroSubtext','featuredCategoriesTitle','topSellingTitle','bkashNumber','bkashInstructions','seoTitle','seoDescription','linkTreeTitle','linkTreeTagline',
          'metaTestEventCode'].forEach(k => strField(k, k === 'heroSubtext' || k === 'bkashInstructions' ? 1000 : 300));
         ['shopOpen','showTopSelling','showOffers','showCourse','showReviews','showBlog',
          'codEnabled','bkashEnabled','chatEnabled'].forEach(boolField);
@@ -1053,8 +1064,9 @@ function serveLinkTree(req, res) {
   const tagline = st.linkTreeTagline || 'কেক অর্ডার, ভিডিও আর অফার — যেখান থেকে খুশি ঘুরে আসুন';
   const logo = st.logoUrl || '/logo.png';
   const favicon = st.faviconUrl || '/logo.png';
-  const phone = st.whatsapp || st.phone || '';
-  let wa = String(phone).replace(/\D/g, ''); if (wa.startsWith('0')) wa = '880' + wa.slice(1);
+  const phone = st.phone || '';
+  const whatsapp = st.whatsapp || st.phone || '';
+  let wa = String(whatsapp).replace(/\D/g, ''); if (wa.startsWith('0')) wa = '880' + wa.slice(1);
   const web = (st.websiteUrl || (base + '/')).replace(/\/?$/, '/') + '#shop';
   const btn = (cls, href, icon, label, sub, ext) => href
     ? `<a class="lt-btn ${cls}" href="${escHtml(href)}"${ext ? ' target="_blank" rel="noopener"' : ''}>${icon}<span>${escHtml(label)}${sub ? `<small>${escHtml(sub)}</small>` : ''}</span>${LT_ICONS.arrow}</a>` : '';
@@ -1079,7 +1091,7 @@ function serveLinkTree(req, res) {
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/styles.css?v=20261222batch3">
+<link rel="stylesheet" href="/styles.css?v=20261222batch5">
 <style>body{font-family:"${font}","Hind Siliguri",system-ui,-apple-system,"Segoe UI","Noto Sans Bengali",sans-serif;font-size:${Math.min(20, Math.max(15, Number(st.baseFontSize) || 17))}px}</style>
 </head>
 <body>
@@ -1093,7 +1105,7 @@ function serveLinkTree(req, res) {
       ${btn('lt-fb', st.facebookUrl, LT_ICONS.fb, 'Facebook পেজ', 'ছবি, অফার ও আপডেট', true)}
       ${btn('lt-tt', st.tiktokUrl, LT_ICONS.tt, 'TikTok', 'কেকের ভিডিও দেখুন', true)}
       ${btn('lt-ig', st.instagramUrl, LT_ICONS.ig, 'Instagram', 'ছবি ও স্টোরি', true)}
-      ${phone ? btn('lt-wa', 'https://wa.me/' + wa + '?text=' + encodeURIComponent('আসসালামু আলাইকুম, কেক অর্ডার করতে চাই'), LT_ICONS.wa, 'WhatsApp-এ অর্ডার', phone, true) : ''}
+      ${whatsapp ? btn('lt-wa', 'https://wa.me/' + wa + '?text=' + encodeURIComponent('আসসালামু আলাইকুম, কেক অর্ডার করতে চাই'), LT_ICONS.wa, 'WhatsApp-এ অর্ডার', whatsapp, true) : ''}
       ${phone ? btn('lt-call', 'tel:' + phone.replace(/\s/g, ''), LT_ICONS.call, 'কল করুন', phone, false) : ''}
     </div>
     <a class="lt-back" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>ওয়েবসাইটে ফিরুন</a>

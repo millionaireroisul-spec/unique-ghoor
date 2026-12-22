@@ -69,17 +69,22 @@ async function req(method, p, body, cookie) {
     ok(order5.every((v, i) => v >= 0 && (i === 0 || v > order5[i - 1])) &&
        home5.includes('Featured Categories') && home5.includes('Top Selling Products') &&
        home5.includes('id="catCarousel"') && home5.includes('id="catPrev"') && home5.includes('id="catNext"') &&
-       home5.includes('skeleton-card') && home5.includes('batch5'),
-       'home order banner -> featured categories -> top selling -> shop, skeleton, cache batch5');
+       home5.includes('skeleton-card') && home5.includes('batch6'),
+       'home order banner -> featured categories -> top selling -> shop, skeleton, cache batch6');
 
     // products
     r = await req('GET', '/api/products');
     ok(r.status === 200 && Array.isArray(r.data) && r.data.length >= 5, 'products API returns seeds');
     const vanilla = r.data.find(p => p.id === 'vanilla-cake');
     ok(!!vanilla && vanilla.thumb && !vanilla.media, 'list returns thumbnail only');
-    ok(vanilla.sizes.some(s => s.label === '১ পাউন্ড' && s.price === 500), 'vanilla 1 pound seed price 500');
+    ok(vanilla.sizes.map(s=>s.price).join('/') === '200/400/800' && vanilla.sizes.length === 3, 'vanilla seed half/1/2 pound 200/400/800');
+    ok(!r.data.some(p => p.id === 'cake-course'), 'cake course seed hidden from shop (inactive)');
+    const courseDetail = await req('GET', '/api/products/cake-course');
+    ok(courseDetail.status === 404, 'inactive course detail not public');
+    const birthday = r.data.find(p => p.id === 'birthday-custom-cake');
+    ok(!!birthday && birthday.sizes.map(s=>s.price).join('/') === '200/400/800' && !birthday.sizes.some(s=>s.label.includes('৩')), 'birthday seed 200/400/800, no 3 pound');
     r = await req('GET', '/api/products/chocolate-cake');
-    ok(r.status === 200 && Array.isArray(r.data.media) && r.data.sizes[1].price === 800, 'product detail full media + chocolate 800');
+    ok(r.status === 200 && Array.isArray(r.data.media) && r.data.sizes[1].price === 400, 'product detail full media + chocolate 1 pound 400');
 
     // settings public
     r = await req('GET', '/api/settings');
@@ -107,7 +112,7 @@ async function req(method, p, body, cookie) {
       items: [{ productId: 'chocolate-cake', sizeLabel: '১ পাউন্ড', flavour: 'চকলেট', cakeMessage: 'শুভ জন্মদিন', qty: 2, price: 1 }]
     });
     ok(r.status === 201 && r.data.id.startsWith('UG-'), 'order placed with ID');
-    ok(r.data.subtotal === 1600 && r.data.deliveryCharge === 80 && r.data.total === 1680, 'server-side total recomputed (1600+80)');
+    ok(r.data.subtotal === 800 && r.data.deliveryCharge === 80 && r.data.total === 880, 'server-side total recomputed (800+80)');
     const orderId = r.data.id;
 
     // invalid mobile + course checkout blocked
@@ -145,7 +150,7 @@ async function req(method, p, body, cookie) {
     r = await req('GET', '/api/admin/orders?status=confirmed', null, cookie);
     ok(r.status === 200 && r.data.some(o => o.id === orderId), 'order filter by status');
     r = await req('GET', '/api/admin/dashboard', null, cookie);
-    ok(r.status === 200 && r.data.totalSales >= 1680 && r.data.productCount >= 6, 'dashboard totals');
+    ok(r.status === 200 && r.data.totalSales >= 880 && r.data.productCount >= 6, 'dashboard totals');
 
     // settings change reflected + free delivery threshold
     r = await req('PUT', '/api/admin/settings', { deliveryCharge: 60, freeDeliveryMin: 1000 }, cookie);
@@ -153,8 +158,8 @@ async function req(method, p, body, cookie) {
     r = await req('GET', '/api/settings');
     ok(r.data.deliveryCharge === 60 && r.data.freeDeliveryMin === 1000, 'settings reflected publicly');
     r = await req('POST', '/api/orders', { name: 'x', mobile: '01812345678', address: 'সাভার', deliveryDate: tomorrow,
-      items: [{ productId: 'chocolate-cake', sizeLabel: '২ পাউন্ড', qty: 1 }] });
-    ok(r.status === 201 && r.data.deliveryCharge === 0 && r.data.total === 1500, 'free delivery above threshold');
+      items: [{ productId: 'chocolate-cake', sizeLabel: '২ পাউন্ড', qty: 2 }] });
+    ok(r.status === 201 && r.data.deliveryCharge === 0 && r.data.total === 1600, 'free delivery above threshold');
 
     // shop closed blocks checkout
     await req('PUT', '/api/admin/settings', { shopOpen: false }, cookie);
@@ -175,9 +180,9 @@ async function req(method, p, body, cookie) {
     if (r.data.id) await req('DELETE', '/api/admin/products/' + r.data.id, null, cookie);
     // seed ensure: red velvet + rosmalai present with placeholder prices
     r = await req('GET', '/api/products/red-velvet-cake');
-    ok(r.status === 200 && r.data.sizes[1].price === 900, 'red velvet seed 1 pound 900');
+    ok(r.status === 200 && r.data.sizes.map(s=>s.price).join('/') === '200/400/800', 'red velvet seed 200/400/800');
     r = await req('GET', '/api/products/rosmalai-cake');
-    ok(r.status === 200 && r.data.sizes[1].price === 1000, 'rosmalai seed 1 pound 1000');
+    ok(r.status === 200 && r.data.sizes.map(s=>s.price).join('/') === '200/400/800', 'rosmalai seed 200/400/800');
     // simulate already-seeded live DB missing the 2 new products + owner-edited vanilla
     r = await req('GET', '/api/admin/products', null, cookie);
     const van = r.data.find(p => p.id === 'vanilla-cake');
@@ -197,6 +202,7 @@ async function req(method, p, body, cookie) {
     r = await req('GET', '/api/products');
     const ids = r.data.map(p => p.id);
     ok(ids.includes('red-velvet-cake') && ids.includes('rosmalai-cake'), 'boot re-adds missing seed products');
+    ok(!ids.includes('cake-course'), 'seed-ensure does not reactivate hidden course on reboot');
     r = await req('GET', '/api/products/vanilla-cake');
     ok(r.data.sizes[1].price === 999, 'owner-edited product untouched by seed ensure');
     const countBefore = ids.length;
@@ -224,7 +230,7 @@ async function req(method, p, body, cookie) {
     ok(r.status === 400, 'coupon min order enforced');
     r = await req('POST', '/api/orders', { name: 'Coupon Buyer', mobile: '01812345678', address: 'সাভার',
       deliveryDate: tomorrow, couponCode: 'CAKE10', paymentMethod: 'cod',
-      items: [{ productId: 'chocolate-cake', sizeLabel: '১ পাউন্ড', qty: 1 }] });
+      items: [{ productId: 'chocolate-cake', sizeLabel: '১ পাউন্ড', qty: 2 }] });
     ok(r.status === 201 && r.data.discount === 80 && r.data.couponCode === 'CAKE10' &&
        r.data.total === 800 - 80 + r.data.deliveryCharge, 'order applies coupon discount server-side');
     r = await req('POST', '/api/orders', { name: 'Bad Coupon', mobile: '01812345678', address: 'সাভার',
@@ -270,11 +276,11 @@ async function req(method, p, body, cookie) {
     // offer manager bulk percent + remove restores price
     r = await req('POST', '/api/admin/offers', { items: [{ productId: 'vanilla-cake', sizeLabel: 'হাফ পাউন্ড', mode: 'percent', value: 10 }] }, cookie);
     const vanAfter = r.data.products.find(p => p.id === 'vanilla-cake');
-    ok(r.status === 200 && vanAfter.sizes[0].price === 270 && vanAfter.sizes[0].regularPrice === 300,
-       'offer manager applies 10% (300 -> 270)');
+    ok(r.status === 200 && vanAfter.sizes[0].price === 180 && vanAfter.sizes[0].regularPrice === 200,
+       'offer manager applies 10% (200 -> 180)');
     r = await req('POST', '/api/admin/offers', { items: [{ productId: 'vanilla-cake', sizeLabel: 'হাফ পাউন্ড', mode: 'remove' }] }, cookie);
     const vanRestored = r.data.products.find(p => p.id === 'vanilla-cake');
-    ok(vanRestored.sizes[0].price === 300 && vanRestored.sizes[0].regularPrice === null,
+    ok(vanRestored.sizes[0].price === 200 && vanRestored.sizes[0].regularPrice === null,
        'offer manager remove restores price');
 
     // ---- batch2: SEO / Google indexing ----
@@ -283,10 +289,14 @@ async function req(method, p, body, cookie) {
        String(r.data).includes('Sitemap: https://uniqueghoor.onrender.com/sitemap.xml'), 'robots.txt allows all + sitemap line');
     const seoBlog = await req('POST', '/api/admin/blogs', { title: 'SEO পোস্ট', body: 'লেখা', status: 'published' }, cookie);
     r = await req('GET', '/sitemap.xml');
-    ok(r.status === 200 && String(r.data).includes('<urlset') &&
-       String(r.data).includes('https://uniqueghoor.onrender.com/#product=red-velvet-cake') &&
-       String(r.data).includes('#blog=' + seoBlog.data.id) &&
-       String(r.data).includes('https://uniqueghoor.onrender.com/link-tree'), 'sitemap.xml has home, link-tree, products, published blog');
+    const sitemap = String(r.data);
+    ok(r.status === 200 && sitemap.includes('<urlset') &&
+       sitemap.includes('https://uniqueghoor.onrender.com/product/red-velvet-cake') &&
+       sitemap.includes('https://uniqueghoor.onrender.com/product/vanilla-cake') &&
+       sitemap.includes('https://uniqueghoor.onrender.com/blog/' + seoBlog.data.id) &&
+       sitemap.includes('https://uniqueghoor.onrender.com/link-tree') &&
+       !sitemap.includes('#product=') && !sitemap.includes('#blog=') &&
+       !sitemap.includes('cake-course'), 'sitemap.xml: home, link-tree, /product/ pages, blog page; no hash URLs, hidden course excluded');
     await req('DELETE', '/api/admin/blogs/' + seoBlog.data.id, null, cookie);
     r = await req('GET', '/');
     const homeHtml = String(r.data);
@@ -295,10 +305,61 @@ async function req(method, p, body, cookie) {
        homeHtml.includes('name="description"'), 'home has canonical + OG + Twitter + description meta');
     ok(homeHtml.includes('"@type":"Bakery"') && homeHtml.includes('"@type":"Product"') &&
        homeHtml.includes('"priceCurrency":"BDT"'), 'home JSON-LD Bakery + Product/Offer schema');
-    ok(homeHtml.includes('আমাদের কেক ও দাম') && homeHtml.includes('রেড ভেলভেট') && homeHtml.includes('৳500'),
+    ok(homeHtml.includes('আমাদের কেক ও দাম') && homeHtml.includes('রেড ভেলভেট') && homeHtml.includes('৳200'),
        'server-rendered SEO cake names/prices without JS');
     ok(!homeHtml.includes('সব লিংক এক জায়গায়') && homeHtml.includes('href="/link-tree">Link Tree</a>'),
        'homepage clean of link-tree block, Link Tree links present');
+    // ---- batch6: full Google SEO ----
+    ok(homeHtml.includes('<title>Unique Ghoor | সাভারে কেক অর্ডার') &&
+       homeHtml.includes('Birthday Cake Home Delivery in Savar') &&
+       homeHtml.includes('হাফ পাউন্ড ৳200') && homeHtml.includes('name="keywords"') &&
+       homeHtml.includes('max-image-preview:large') && homeHtml.includes('name="theme-color"') &&
+       homeHtml.includes('og:locale') && homeHtml.includes('twitter:image'),
+       'home title/meta keywords/robots/theme/OG complete with prices');
+    ok(homeHtml.includes('"@type":"WebSite"') && homeHtml.includes('SearchAction') &&
+       homeHtml.includes('"@type":"FAQPage"') && homeHtml.includes('"@type":"BreadcrumbList"') &&
+       homeHtml.includes('"parentOrganization"') && homeHtml.includes('Roisul Group Of Industry') &&
+       homeHtml.includes('"name":"Roisul Islam"') && homeHtml.includes('"+8801796114166"') &&
+       homeHtml.includes('/product/chocolate-cake') && !homeHtml.includes('"streetAddress"'),
+       'home schema graph: Bakery+parentOrg, WebSite SearchAction, FAQ, breadcrumb, no fake street');
+    ok(homeHtml.includes('সাধারণ প্রশ্ন') && homeHtml.includes('ক্যাশ অন ডেলিভারি — কেক হাতে পেয়ে') &&
+       homeHtml.includes('Unique Ghoor — Roisul Group Of Industry-এর একটি প্রতিষ্ঠান') &&
+       (homeHtml.match(/<h1[ >]/g) || []).length === 1 && homeHtml.includes('সাভারে কেক অর্ডার — কেকটা হোক'),
+       'visible FAQ + parent-org line + single keyword H1');
+    r = await req('GET', '/product/chocolate-cake');
+    const prodHtml = String(r.data);
+    ok(r.status === 200 && prodHtml.includes('<title>চকলেট কেক ৳200 থেকে') &&
+       prodHtml.includes('rel="canonical" href="https://uniqueghoor.onrender.com/product/chocolate-cake"') &&
+       prodHtml.includes('property="og:type" content="product"') &&
+       prodHtml.includes('"@type":"Product"') && prodHtml.includes('"@type":"AggregateOffer"') &&
+       prodHtml.includes('"lowPrice":200') && prodHtml.includes('"highPrice":800') &&
+       prodHtml.includes('"priceCurrency":"BDT"') && prodHtml.includes('"@type":"BreadcrumbList"'),
+       'product page: unique title/meta/canonical/OG + Product AggregateOffer schema');
+    ok(prodHtml.includes('<h1>চকলেট কেক</h1>') && prodHtml.includes('হাফ পাউন্ড') &&
+       prodHtml.includes('৳400') && prodHtml.includes('৳800') &&
+       prodHtml.includes('href="/#product=chocolate-cake"') &&
+       prodHtml.includes('wa.me/8801313849857') && prodHtml.includes('tel:01796114166') &&
+       prodHtml.includes('href="/product/vanilla-cake"') &&
+       prodHtml.includes('Roisul Group Of Industry-এর একটি প্রতিষ্ঠান'),
+       'product page visible sizes/prices, order+WhatsApp+call, internal links, parent org');
+    r = await req('GET', '/product/cake-course');
+    ok(r.status === 404 && String(r.data).includes('noindex'), 'hidden course product page 404 noindex');
+    r = await req('GET', '/product/does-not-exist');
+    ok(r.status === 404, 'unknown product page 404');
+    const seoBlog2 = await req('POST', '/api/admin/blogs', { title: 'কেক টিপস', body: 'প্রথম লাইন\nদ্বিতীয় লাইন', status: 'published' }, cookie);
+    r = await req('GET', '/blog/' + seoBlog2.data.id);
+    ok(r.status === 200 && String(r.data).includes('<title>কেক টিপস') &&
+       String(r.data).includes('"@type":"BlogPosting"') &&
+       String(r.data).includes('rel="canonical" href="https://uniqueghoor.onrender.com/blog/' + seoBlog2.data.id + '"'),
+       'blog page server-rendered with BlogPosting schema + canonical');
+    await req('DELETE', '/api/admin/blogs/' + seoBlog2.data.id, null, cookie);
+    r = await req('GET', '/link-tree');
+    ok(String(r.data).includes('lt-parent') &&
+       String(r.data).includes('Roisul Group Of Industry-এর একটি প্রতিষ্ঠান'),
+       'link-tree parent-org subtitle');
+    r = await req('GET', '/styles.css?v=20261222batch6');
+    ok(String(r.headers.get('cache-control') || '').includes('immutable'),
+       'versioned static asset immutable cache header');
 
     // ---- batch2: related products + chat ----
     r = await req('GET', '/api/related?ids=chocolate-cake');

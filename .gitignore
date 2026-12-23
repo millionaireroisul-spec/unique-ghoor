@@ -2,3 +2,4 @@ node_modules/
 data.local.json
 data.local.json.tmp
 .env
+course-media/

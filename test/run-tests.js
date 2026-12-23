@@ -69,8 +69,8 @@ async function req(method, p, body, cookie) {
     ok(order5.every((v, i) => v >= 0 && (i === 0 || v > order5[i - 1])) &&
        home5.includes('Featured Categories') && home5.includes('Top Selling Products') &&
        home5.includes('id="catCarousel"') && home5.includes('id="catPrev"') && home5.includes('id="catNext"') &&
-       home5.includes('skeleton-card') && home5.includes('batch8'),
-       'home order banner -> featured categories -> top selling -> shop, skeleton, cache batch8');
+       home5.includes('skeleton-card') && home5.includes('batch10'),
+       'home order banner -> featured categories -> top selling -> shop, skeleton, cache batch10');
     const appJs7 = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
     ok(appJs7.includes('relatedTimer = setInterval') && appJs7.includes('2800') &&
        appJs7.includes("row.addEventListener('pointerdown', pause)"),
@@ -465,6 +465,175 @@ async function req(method, p, body, cookie) {
     ok(r.status === 200 && r.data.reply.includes('3500') && r.data.reply.includes('/course'),
        'chat answers course price + /course link');
 
+    // ---- batch9: direct video upload + multiple videos + offline home class ----
+    const fakeMp4 = Buffer.alloc(1000, 7);
+    fakeMp4.writeUInt32BE(24, 0); fakeMp4.write('ftypisom', 4, 'ascii');
+    const uploadVideo = async (filename, buf, ck) => {
+      const rr = await fetch(BASE + '/api/admin/course/media?filename=' + encodeURIComponent(filename), {
+        method: 'POST', headers: { 'Content-Type': 'video/mp4', ...(ck ? { Cookie: ck } : {}) }, body: buf });
+      const tx = await rr.text(); let d; try { d = JSON.parse(tx); } catch { d = tx; }
+      return { status: rr.status, data: d, headers: rr.headers };
+    };
+    r = await uploadVideo('locked-lesson.mp4', fakeMp4, null);
+    ok(r.status === 401, 'video upload without admin login rejected');
+    r = await uploadVideo('locked-lesson.mp4', fakeMp4, cookie);
+    ok(r.status === 201 && r.data.media.id && r.data.media.size === 1000 &&
+       r.data.media.contentType === 'video/mp4', 'admin direct-uploads mp4 from computer');
+    const lockedMediaId = r.data.media.id;
+    r = await uploadVideo('free-lesson.mp4', fakeMp4, cookie);
+    const freeMediaId = r.data.media.id;
+    ok(r.status === 201 && freeMediaId !== lockedMediaId, 'second direct upload gets its own media id');
+    r = await uploadVideo('evil.exe', fakeMp4, cookie);
+    ok(r.status === 400, 'non-video extension upload rejected');
+    r = await uploadVideo('fake.mp4', Buffer.from('not a video at all........'), cookie);
+    ok(r.status === 400, 'renamed non-video file rejected by sniffing');
+    const coursePayload9 = {
+      title: 'কেক বানানোর কোর্স', subtitle: 'ভিডিও + বাসায় ক্লাস', description: 'কোর্স বিবরণ',
+      image: '/seed/course.svg', previewVideoUrl: '', price: 3500, comparePrice: null,
+      active: true, recordedEnabled: true, learn: ['স্পঞ্জ'],
+      lessons: [
+        { id: 'l-free9', title: 'পরিচিতি', description: '', freePreview: true, videos: [
+          { title: 'পরিচিতি ভিডিও', kind: 'upload', mediaId: freeMediaId } ] },
+        { id: 'l-locked9', title: 'স্পঞ্জ মাস্টারক্লাস', description: '', freePreview: false, videos: [
+          { title: 'পার্ট ১ লিংক', kind: 'link', url: 'https://www.youtube.com/watch?v=secretvideo1' },
+          { title: 'পার্ট ২ আপলোড', kind: 'upload', mediaId: lockedMediaId },
+          { title: 'পার্ট ৩ লিংক', kind: 'link', url: 'https://www.youtube.com/watch?v=secretvideo2' } ] }
+      ],
+      offline: { enabled: true, day: 'শুক্রবার', time: 'বিকাল ৪টা – ৬টা', duration: '২ ঘণ্টা',
+        totalClasses: 4, seatLimit: 1, startDate: '2027-01-01', area: 'সাভার',
+        address: 'বাসা ১২, রোড ৫, গোপন ঠিকানা, সাভার', instructions: 'ক্লাসের ১০ মিনিট আগে আসুন',
+        price: 4000, description: 'নিজের হাতে বানিয়ে শিখবেন', includeVideos: false }
+    };
+    r = await req('PUT', '/api/admin/course', coursePayload9, cookie);
+    ok(r.status === 200 && r.data.course.lessons[1].videos.length === 3 &&
+       r.data.course.lessons[1].videos.map(v => v.title).join('|') === 'পার্ট ১ লিংক|পার্ট ২ আপলোড|পার্ট ৩ লিংক' &&
+       r.data.course.offline.enabled === true,
+       'multiple videos per lesson saved in order + offline settings saved');
+    r = await req('GET', '/api/course');
+    ok(r.data.recordedEnabled === true && r.data.offline.enabled === true &&
+       r.data.offline.day === 'শুক্রবার' && r.data.offline.seatsLeft === 1 && r.data.offline.price === 4000 &&
+       !JSON.stringify(r.data).includes('গোপন ঠিকানা') && !JSON.stringify(r.data).includes('১০ মিনিট আগে') &&
+       !JSON.stringify(r.data).includes(lockedMediaId) && JSON.stringify(r.data).includes(freeMediaId) &&
+       !JSON.stringify(r.data).includes('secretvideo1'),
+       'public API: offline card data + seats, address/instructions/locked media hidden, free media shown');
+    r = await req('GET', '/course');
+    ok(String(r.data).includes('বাসায় এসে শেখা') && String(r.data).includes('প্রতি শুক্রবার') &&
+       String(r.data).includes('আসন বাকি') && String(r.data).includes('name="mode"') &&
+       String(r.data).includes('value="offline"') && !String(r.data).includes('গোপন ঠিকানা'),
+       'course page: offline card + mode choice, exact address not published');
+    // media access control + range
+    let mr = await fetch(BASE + '/course/media/' + lockedMediaId);
+    ok(mr.status === 403, 'locked uploaded video 403 without login');
+    mr = await fetch(BASE + '/course/media/' + freeMediaId);
+    ok(mr.status === 200 && (mr.headers.get('content-type') || '').includes('video/mp4') &&
+       (await mr.arrayBuffer()).byteLength === 1000, 'free-preview uploaded video plays publicly');
+    mr = await fetch(BASE + '/course/media/' + freeMediaId, { headers: { Range: 'bytes=10-19' } });
+    ok(mr.status === 206 && mr.headers.get('content-range') === 'bytes 10-19/1000' &&
+       (await mr.arrayBuffer()).byteLength === 10, 'media Range request returns 206 slice for seeking');
+    mr = await fetch(BASE + '/course/media/' + lockedMediaId, { headers: { Cookie: cookie } });
+    ok(mr.status === 200, 'admin can preview locked uploaded video');
+    // offline enrollment: seat limit 1
+    r = await req('POST', '/api/course/enroll', { name: 'অফলাইন স্টুডেন্ট', mobile: '01712345678',
+      password: 'offline-pass-1', bkashFrom: '01712345678', trxId: 'OFFTRX0001', mode: 'offline' });
+    ok(r.status === 201 && r.data.amount === 4000 && /ঠিকানা/.test(r.data.message),
+       'offline enroll pending at offline price');
+    const offCookie = (r.headers.get('set-cookie') || '').split(';')[0];
+    r = await req('GET', '/course/my', null, offCookie);
+    ok(String(r.data).includes('পেমেন্ট চেক হচ্ছে') && !String(r.data).includes('গোপন ঠিকানা'),
+       'pending offline student: waiting message, no home address');
+    r = await req('GET', '/api/course/me', null, offCookie);
+    ok(r.data.mode === 'offline' && !JSON.stringify(r.data).includes('গোপন ঠিকানা') &&
+       !JSON.stringify(r.data).includes(lockedMediaId),
+       'pending offline student API hides address + locked media');
+    mr = await fetch(BASE + '/course/media/' + lockedMediaId, { headers: { Cookie: offCookie } });
+    ok(mr.status === 403, 'pending student cannot fetch locked uploaded video');
+    r = await req('POST', '/api/course/enroll', { name: 'দ্বিতীয় জন', mobile: '01612345678',
+      password: 'offline-pass-2', bkashFrom: '01612345678', trxId: 'OFFTRX0002', mode: 'offline' });
+    ok(r.status === 400 && /আসন ভরে গেছে/.test(r.data.error), 'offline seat limit enforced server-side');
+    r = await req('GET', '/api/course');
+    ok(r.data.offline.seatsLeft === 0 && r.data.offline.full === true, 'public seats-left reaches 0/full');
+    r = await req('GET', '/api/admin/enrollments?mode=offline', null, cookie);
+    ok(r.status === 200 && r.data.length === 1 && r.data[0].mode === 'offline' && r.data[0].amount === 4000,
+       'admin enrollments filter by offline mode');
+    const offEnrId = r.data[0].id;
+    r = await req('GET', '/api/admin/enrollments?mode=recorded', null, cookie);
+    ok(r.data.every(e => e.mode === 'recorded') && !r.data.some(e => e.id === offEnrId),
+       'admin enrollments filter by recorded mode excludes offline');
+    r = await req('GET', '/api/admin/course', null, cookie);
+    ok(r.data.offlineSeats.taken === 1 && r.data.offlineSeats.limit === 1 && r.data.maxVideoUploadMb === 80,
+       'admin course shows offline seat count + 80MB upload limit');
+    // approve offline: address appears, videos stay locked (includeVideos off)
+    await req('PUT', '/api/admin/enrollments/' + offEnrId, { status: 'approved' }, cookie);
+    r = await req('GET', '/course/my', null, offCookie);
+    ok(String(r.data).includes('বাসায় ক্লাসের তথ্য') && String(r.data).includes('গোপন ঠিকানা') &&
+       String(r.data).includes('শুক্রবার') && String(r.data).includes('১০ মিনিট আগে') &&
+       !String(r.data).includes(lockedMediaId),
+       'approved offline student sees day/time/address/instructions, no locked videos');
+    mr = await fetch(BASE + '/course/media/' + lockedMediaId, { headers: { Cookie: offCookie } });
+    ok(mr.status === 403, 'approved offline student without video toggle cannot fetch locked video');
+    // toggle: offline students also get recorded videos
+    coursePayload9.offline.includeVideos = true;
+    await req('PUT', '/api/admin/course', coursePayload9, cookie);
+    mr = await fetch(BASE + '/course/media/' + lockedMediaId,
+      { headers: { Cookie: offCookie, Range: 'bytes=0-99' } });
+    ok(mr.status === 206 && (await mr.arrayBuffer()).byteLength === 100,
+       'offline+videos toggle lets approved offline student stream locked video');
+    coursePayload9.offline.includeVideos = false;
+    await req('PUT', '/api/admin/course', coursePayload9, cookie);
+    // recorded student gets uploaded video with range
+    r = await req('POST', '/api/course/enroll', { name: 'ভিডিও স্টুডেন্ট', mobile: '01512345678',
+      password: 'recorded-pass-1', bkashFrom: '01512345678', trxId: 'RECTRX0001', mode: 'recorded' });
+    ok(r.status === 201 && r.data.amount === 3500, 'recorded enroll at recorded price while offline also on');
+    const recCookie = (r.headers.get('set-cookie') || '').split(';')[0];
+    r = await req('GET', '/api/admin/enrollments?q=01512345678', null, cookie);
+    await req('PUT', '/api/admin/enrollments/' + r.data[0].id, { status: 'approved' }, cookie);
+    mr = await fetch(BASE + '/course/media/' + lockedMediaId,
+      { headers: { Cookie: recCookie, Range: 'bytes=900-' } });
+    ok(mr.status === 206 && mr.headers.get('content-range') === 'bytes 900-999/1000',
+       'approved recorded student streams locked uploaded video with Range');
+    r = await req('GET', '/course/my', null, recCookie);
+    ok(String(r.data).includes('/course/media/' + lockedMediaId) && String(r.data).includes('পার্ট ২ আপলোড'),
+       'approved recorded /course/my lists uploaded video in player list');
+    // removing the uploaded video from the lesson deletes the stored file on save
+    coursePayload9.lessons[1].videos = coursePayload9.lessons[1].videos.filter(v => v.kind !== 'upload');
+    r = await req('PUT', '/api/admin/course', coursePayload9, cookie);
+    ok(r.status === 200 && r.data.course.lessons[1].videos.length === 2, 'video removed from lesson');
+    mr = await fetch(BASE + '/course/media/' + lockedMediaId, { headers: { Cookie: cookie } });
+    ok(mr.status === 404, 'removed uploaded video file deleted from storage');
+    // explicit media delete endpoint
+    r = await uploadVideo('orphan.mp4', fakeMp4, cookie);
+    const orphanId = r.data.media.id;
+    r = await req('DELETE', '/api/admin/course/media/' + orphanId, null, cookie);
+    ok(r.status === 200, 'admin deletes uploaded media explicitly');
+    mr = await fetch(BASE + '/course/media/' + orphanId, { headers: { Cookie: cookie } });
+    ok(mr.status === 404, 'explicitly deleted media is gone');
+    // mode toggles: offline only, then recorded only
+    coursePayload9.recordedEnabled = false;
+    r = await req('PUT', '/api/admin/course', coursePayload9, cookie);
+    ok(r.status === 200 && r.data.course.recordedEnabled === false, 'recorded mode can be switched off');
+    r = await req('POST', '/api/course/enroll', { name: 'দেরি জন', mobile: '01412345678',
+      password: 'recorded-pass-2', bkashFrom: '01412345678', trxId: 'RECTRX0002', mode: 'recorded' });
+    ok(r.status === 400, 'recorded enroll rejected while recorded mode off');
+    r = await req('GET', '/course');
+    ok(String(r.data).includes('type="hidden" name="mode" value="offline"'),
+       'only-offline course form shows no mode choice, defaults offline');
+    coursePayload9.recordedEnabled = true;
+    coursePayload9.offline.enabled = false;
+    await req('PUT', '/api/admin/course', coursePayload9, cookie);
+    r = await req('POST', '/api/course/enroll', { name: 'দেরি জন', mobile: '01412345678',
+      password: 'offline-pass-3', bkashFrom: '01412345678', trxId: 'OFFTRX0003', mode: 'offline' });
+    ok(r.status === 400, 'offline enroll rejected while offline mode off');
+    r = await req('GET', '/api/course');
+    ok(r.data.offline.enabled === false && !JSON.stringify(r.data).includes('গোপন ঠিকানা'),
+       'offline off: public API hides offline details/address');
+    // enabling offline without day/time/seats/address is rejected with guidance
+    coursePayload9.offline = { enabled: true, day: '', time: '', seatLimit: 0, address: '', price: 4000 };
+    r = await req('PUT', '/api/admin/course', coursePayload9, cookie);
+    ok(r.status === 400 && /দিন/.test(r.data.error), 'offline enable without schedule/seats/address rejected');
+    // restore a clean recorded-only course for later tests
+    coursePayload9.offline.enabled = false;
+    await req('PUT', '/api/admin/course', coursePayload9, cookie);
+
     // ---- batch2: related products + chat ----
     r = await req('GET', '/api/related?ids=chocolate-cake');
     ok(r.status === 200 && Array.isArray(r.data) && r.data.length > 0 &&
@@ -577,6 +746,70 @@ async function req(method, p, body, cookie) {
     r = await req('POST', '/api/admin/login', { password: 'newpass123' });
     ok(r.status === 200, 'new DB password logs in');
     cookie = newCookie || cookie;
+
+    // ---- batch10: admin order review/detail ----
+    await req('PUT', '/api/admin/settings', { shopOpen: true, deliveryCharge: 80, freeDeliveryMin: 0 }, cookie);
+    const mkOrder = async (items) => (await req('POST', '/api/orders', {
+      name: 'রিভিউ কাস্টমার', mobile: '01911112222', address: 'সাভার বাজার', area: 'সাভার',
+      deliveryDate: tomorrow, timeSlot: 'সকাল 9টা – দুপুর 12টা', items })).data;
+    const ordA = await mkOrder([{ productId: 'vanilla-cake', sizeLabel: '১ পাউন্ড', qty: 1 }]);
+    const ordB = await mkOrder([{ productId: 'chocolate-cake', sizeLabel: 'হাফ পাউন্ড', qty: 1 }]);
+    const ordC = await mkOrder([{ productId: 'cake-slice', sizeLabel: '১ পিস', qty: 1 }]);
+    ok(ordA.id && ordB.id && ordC.id, 'batch10 seed orders placed');
+    for (const st of ['confirmed', 'making', 'delivered'])
+      await req('PUT', '/api/admin/orders/' + ordB.id, { status: st }, cookie);
+    await req('PUT', '/api/admin/orders/' + ordC.id, { status: 'cancelled' }, cookie);
+    r = await req('GET', '/api/admin/orders/' + ordA.id);
+    ok(r.status === 401, 'order detail blocked for non-admin');
+    r = await req('GET', '/api/admin/orders/' + ordA.id, null, cookie);
+    ok(r.status === 200 && r.data.order.source === 'Website' && !!r.data.order.items[0].thumb,
+       'order detail with source + item thumb');
+    ok(r.data.history.total === 2 && r.data.history.delivered === 1 && r.data.history.cancelled === 1 &&
+       r.data.history.risk === true && r.data.history.orders.length === 2,
+       'previous history counts by phone + risk flag');
+    r = await req('PUT', '/api/admin/orders/' + ordA.id + '/items',
+      { items: [{ productId: 'vanilla-cake', sizeLabel: '১ পাউন্ড', qty: 2, price: 1 },
+                { productId: 'chocolate-cake', sizeLabel: 'হাফ পাউন্ড', qty: 1, price: 1 }],
+        deliveryCharge: 50 });
+    ok(r.status === 401, 'order item edit blocked for non-admin');
+    r = await req('PUT', '/api/admin/orders/' + ordA.id + '/items',
+      { items: [{ productId: 'chocolate-cake', sizeLabel: '১ পাউন্ড', qty: 2, price: 1 },
+                { productId: 'chocolate-cake', sizeLabel: 'হাফ পাউন্ড', qty: 1, price: 1 }],
+        deliveryCharge: 50 }, cookie);
+    ok(r.status === 200 && r.data.order.subtotal === 1000 && r.data.order.total === 1050 &&
+       r.data.order.items.length === 2 && !!r.data.order.updatedBy,
+       'edit qty + add product recomputes server-side (client price ignored)');
+    r = await req('PUT', '/api/admin/orders/' + ordA.id + '/items',
+      { items: [{ productId: 'chocolate-cake', sizeLabel: 'হাফ পাউন্ড', qty: 2 }], deliveryCharge: 50 }, cookie);
+    ok(r.status === 200 && r.data.order.items.length === 1 && r.data.order.total === 450,
+       'remove item recomputes total');
+    r = await req('PUT', '/api/admin/orders/' + ordA.id, { status: 'hold' }, cookie);
+    ok(r.status === 200 && r.data.status === 'hold', 'hold for review status');
+    r = await req('GET', '/api/admin/orders?status=hold', null, cookie);
+    ok(r.status === 200 && r.data.some(o => o.id === ordA.id), 'hold filter in orders list');
+    r = await req('PUT', '/api/admin/orders/' + ordA.id, { status: 'delivered' }, cookie);
+    ok(r.status === 400, 'invalid transition hold->delivered blocked');
+    r = await req('PUT', '/api/admin/orders/' + ordA.id, { status: 'confirmed' }, cookie);
+    ok(r.status === 200 && r.data.status === 'confirmed', 'hold -> confirm');
+    r = await req('PUT', '/api/admin/orders/' + ordA.id, { status: 'new' }, cookie);
+    ok(r.status === 400, 'invalid transition confirmed->new blocked');
+    await req('PUT', '/api/admin/orders/' + ordA.id, { status: 'making' }, cookie);
+    r = await req('PUT', '/api/admin/orders/' + ordA.id, { status: 'delivered' }, cookie);
+    ok(r.status === 200 && r.data.status === 'delivered', 'making -> complete/delivered');
+    r = await req('PUT', '/api/admin/orders/' + ordA.id, { status: 'cancelled' }, cookie);
+    ok(r.status === 400, 'delivered is terminal');
+    r = await req('PUT', '/api/admin/orders/' + ordA.id + '/items',
+      { items: [{ productId: 'vanilla-cake', sizeLabel: '১ পাউন্ড', qty: 1 }] }, cookie);
+    ok(r.status === 400, 'delivered order items cannot be edited');
+    const ordD = await mkOrder([{ productId: 'vanilla-cake', sizeLabel: 'হাফ পাউন্ড', qty: 1 }]);
+    r = await req('PUT', '/api/admin/orders/' + ordD.id, { status: 'cancelled' }, cookie);
+    ok(r.status === 200 && r.data.status === 'cancelled', 'reject order');
+    r = await req('PUT', '/api/admin/orders/' + ordD.id, { status: 'confirmed' }, cookie);
+    ok(r.status === 400, 'cancelled is terminal');
+    const adminJs10 = fs.readFileSync(path.join(__dirname, '..', 'public', 'admin.js'), 'utf8');
+    ok(adminJs10.includes('Review order #') && adminJs10.includes('Previous order history') &&
+       adminJs10.includes('Hold for review') && adminJs10.includes('Continue to confirm'),
+       'admin review modal UI present');
 
     // WhatsApp migration: old stored number updates once, call/bKash untouched, later edits kept
     {

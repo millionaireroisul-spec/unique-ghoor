@@ -10,7 +10,17 @@ const DATABASE_URL = process.env.DATABASE_URL || '';
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data.local.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const MAX_BODY = 12 * 1024 * 1024;
-const STATUSES = ['new', 'confirmed', 'making', 'delivered', 'cancelled'];
+const MAX_VIDEO_UPLOAD = 80 * 1024 * 1024; // direct course-video upload limit (admin route only)
+const STATUSES = ['new', 'hold', 'confirmed', 'making', 'delivered', 'cancelled'];
+// Order review flow: Review (new/hold) -> Confirm (confirmed/making) -> Complete (delivered).
+const STATUS_TRANSITIONS = {
+  new: ['new', 'hold', 'confirmed', 'cancelled'],
+  hold: ['hold', 'new', 'confirmed', 'cancelled'],
+  confirmed: ['confirmed', 'making', 'delivered', 'cancelled'],
+  making: ['making', 'delivered', 'cancelled'],
+  delivered: ['delivered'],
+  cancelled: ['cancelled']
+};
 
 const DEFAULT_SETTINGS = {
   deliveryCharge: 80,
@@ -130,18 +140,23 @@ const DEFAULT_COURSE = {
   subtitle: 'ঘরে বসে নিজের গতিতে শিখুন — ভিডিও দেখে ধাপে ধাপে কেক বানান',
   description: 'এই কোর্সে রেকর্ডেড ভিডিওতে ধাপে ধাপে কেক বানানো শেখানো হবে — স্পঞ্জ তৈরি, ক্রিম বানানো, ফ্রস্টিং আর ডেকোরেশন। ভর্তি হয়ে পেমেন্ট নিশ্চিত হলে আপনার মোবাইল নম্বর আর password দিয়ে login করে সব ভিডিও দেখতে পারবেন, নিজের সময়মতো বারবার।',
   image: '/seed/course.svg', previewVideoUrl: '',
-  price: 3500, comparePrice: null, active: true,
+  price: 3500, comparePrice: null, active: true, recordedEnabled: true,
   learn: ['নরম স্পঞ্জ কেক বানানো', 'হুইপড ক্রিম ও ফ্রস্টিং', 'কেক ডেকোরেশন ও পাইপিং', 'জন্মদিনের কেক সাজানো'],
   lessons: [
-    { id: 'lesson-1', title: 'কোর্স পরিচিতি ও প্রয়োজনীয় জিনিসপত্র', description: '', videoUrl: '', freePreview: true },
-    { id: 'lesson-2', title: 'স্পঞ্জ কেক বানানো', description: '', videoUrl: '', freePreview: false },
-    { id: 'lesson-3', title: 'ক্রিম বানানো ও ফ্রস্টিং', description: '', videoUrl: '', freePreview: false },
-    { id: 'lesson-4', title: 'ডেকোরেশন ও পাইপিং', description: '', videoUrl: '', freePreview: false }
+    { id: 'lesson-1', title: 'কোর্স পরিচিতি ও প্রয়োজনীয় জিনিসপত্র', description: '', videoUrl: '', videos: [], freePreview: true },
+    { id: 'lesson-2', title: 'স্পঞ্জ কেক বানানো', description: '', videoUrl: '', videos: [], freePreview: false },
+    { id: 'lesson-3', title: 'ক্রিম বানানো ও ফ্রস্টিং', description: '', videoUrl: '', videos: [], freePreview: false },
+    { id: 'lesson-4', title: 'ডেকোরেশন ও পাইপিং', description: '', videoUrl: '', videos: [], freePreview: false }
   ],
+  // Offline at-home weekly class. OFF until owner sets day/time/seats/address in admin.
+  // Exact address/instructions are private: only approved offline students ever see them.
+  offline: { enabled: false, day: '', time: '', duration: '', totalClasses: 0, seatLimit: 0,
+    startDate: '', area: 'সাভার', address: '', instructions: '', price: 3500,
+    description: '', includeVideos: false },
   updatedAt: ''
 };
 let state = { products: [], orders: [], settings: { ...DEFAULT_SETTINGS }, categories: [], coupons: [], reviews: [], blogs: [], adminUsers: [],
-  course: JSON.parse(JSON.stringify(DEFAULT_COURSE)), enrollments: [] };
+  course: JSON.parse(JSON.stringify(DEFAULT_COURSE)), enrollments: [], courseMedia: [] };
 let pool = null;
 
 // One-time: WhatsApp moved to 01313849857 (2026-12-22). Call phone and bKash stay as set.
@@ -160,6 +175,7 @@ async function initStore() {
     await pool.query(`CREATE TABLE IF NOT EXISTS unique_ghoor_orders (id text PRIMARY KEY, data jsonb NOT NULL)`);
     await pool.query(`CREATE TABLE IF NOT EXISTS unique_ghoor_settings (id int PRIMARY KEY, data jsonb NOT NULL)`);
     await pool.query(`CREATE TABLE IF NOT EXISTS unique_ghoor_collections (name text PRIMARY KEY, data jsonb NOT NULL)`);
+    await pool.query(`CREATE TABLE IF NOT EXISTS unique_ghoor_course_media (id text PRIMARY KEY, content bytea NOT NULL)`);
     const p = await pool.query('SELECT data FROM unique_ghoor_products');
     const o = await pool.query('SELECT data FROM unique_ghoor_orders');
     const s = await pool.query('SELECT data FROM unique_ghoor_settings WHERE id=1');
@@ -172,7 +188,7 @@ async function initStore() {
     }
     if (migrateWhatsappNumber() || !s.rows.length) await persistSettings();
     const cols = await pool.query('SELECT name, data FROM unique_ghoor_collections');
-    for (const row of cols.rows) if (['categories', 'coupons', 'reviews', 'blogs', 'adminUsers', 'enrollments'].includes(row.name)) state[row.name] = row.data || [];
+    for (const row of cols.rows) if (['categories', 'coupons', 'reviews', 'blogs', 'adminUsers', 'enrollments', 'courseMedia'].includes(row.name)) state[row.name] = row.data || [];
     const courseRow = cols.rows.find(r => r.name === 'course');
     if (courseRow && courseRow.data) state.course = { ...JSON.parse(JSON.stringify(DEFAULT_COURSE)), ...courseRow.data };
     if (!state.categories.length) { state.categories = JSON.parse(JSON.stringify(DEFAULT_CATEGORIES)); await persistCollection('categories'); }
@@ -189,6 +205,7 @@ async function initStore() {
         state.blogs = raw.blogs || [];
         state.adminUsers = raw.adminUsers || [];
         state.enrollments = raw.enrollments || [];
+        state.courseMedia = raw.courseMedia || [];
         if (raw.course) state.course = { ...JSON.parse(JSON.stringify(DEFAULT_COURSE)), ...raw.course };
       } catch (e) { console.error('data file read failed, starting fresh', e.message); }
     }
@@ -197,6 +214,7 @@ async function initStore() {
     if (!state.categories.length) state.categories = JSON.parse(JSON.stringify(DEFAULT_CATEGORIES));
     persistLocal();
   }
+  state.course = normalizeCourse(state.course);
   state.orders.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
 }
 function persistLocal() {
@@ -246,6 +264,24 @@ function readBody(req) {
       catch { reject(Object.assign(new Error('ভুল তথ্য পাঠানো হয়েছে'), { code: 400 })); }
     });
     req.on('error', reject);
+  });
+}
+// Raw binary body (direct course-video upload only; larger limit than JSON routes).
+function readRawBody(req, limit) {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks = []; let failed = false;
+    req.on('data', c => {
+      if (failed) return;
+      size += c.length;
+      if (size > limit) {
+        failed = true;
+        reject(Object.assign(new Error('ভিডিও ফাইল অনেক বড় — সর্বোচ্চ 80MB পর্যন্ত সরাসরি upload করা যাবে। বড় ভিডিও YouTube-এ Unlisted করে লিংক দিন।'), { code: 413 }));
+        req.destroy(); return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => { if (!failed) resolve(Buffer.concat(chunks)); });
+    req.on('error', e => { if (!failed) reject(e); });
   });
 }
 const clean = (v, max = 500) => String(v == null ? '' : v).trim().slice(0, max);
@@ -382,15 +418,72 @@ function normalizeMobile(v) {
 
 // ---------- recorded-video course ----------
 function courseBkashNumber() { return clean(state.settings.bkashNumber, 20) || state.settings.phone || '01796114166'; }
+const OFFLINE_DAYS = ['শনিবার', 'রবিবার', 'সোমবার', 'মঙ্গলবার', 'বুধবার', 'বৃহস্পতিবার', 'শুক্রবার'];
+const VIDEO_TYPES = { '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime' };
+// Lesson videos: [{id,title,kind:'link'|'upload',url,mediaId,filename,contentType,size}]
+// Old single videoUrl lessons normalize into a one-video list; videoUrl stays
+// synced to the first link video for backward compatibility.
+function normalizeVideos(lesson) {
+  let videos = Array.isArray(lesson.videos) ? lesson.videos : [];
+  videos = videos.filter(v => v && (v.kind === 'upload' ? v.mediaId : v.url)).map(v => ({
+    id: clean(v.id, 60) || 'vid-' + crypto.randomBytes(4).toString('hex'),
+    title: clean(v.title, 160) || 'ভিডিও',
+    kind: v.kind === 'upload' ? 'upload' : 'link',
+    url: v.kind === 'upload' ? '' : clean(v.url, 500),
+    mediaId: v.kind === 'upload' ? clean(v.mediaId, 80) : '',
+    filename: clean(v.filename, 200), contentType: clean(v.contentType, 60),
+    size: Math.max(0, Math.round(num(v.size) || 0)) }));
+  if (!videos.length && lesson.videoUrl)
+    videos = [{ id: 'vid-legacy-' + clean(lesson.id, 40), title: clean(lesson.title, 160) || 'ভিডিও',
+      kind: 'link', url: clean(lesson.videoUrl, 500), mediaId: '', filename: '', contentType: '', size: 0 }];
+  return videos;
+}
+function normalizeCourse(c) {
+  const out = { ...JSON.parse(JSON.stringify(DEFAULT_COURSE)), ...(c || {}) };
+  out.offline = { ...JSON.parse(JSON.stringify(DEFAULT_COURSE.offline)), ...((c && c.offline) || {}) };
+  out.lessons = (Array.isArray(out.lessons) ? out.lessons : []).map(l => {
+    const videos = normalizeVideos(l || {});
+    const firstLink = videos.find(v => v.kind === 'link');
+    return { id: clean(l && l.id, 60) || 'lesson-' + crypto.randomBytes(3).toString('hex'),
+      title: clean(l && l.title, 160), description: clean(l && l.description, 1000),
+      freePreview: !!(l && l.freePreview), videos, videoUrl: firstLink ? firstLink.url : '' };
+  });
+  return out;
+}
+function offlineSeatsTaken() {
+  return state.enrollments.filter(e => e.mode === 'offline' && ['pending', 'approved'].includes(e.status)).length;
+}
+function offlinePublic() {
+  const o = state.course.offline || {};
+  if (!o.enabled) return { enabled: false };
+  const taken = offlineSeatsTaken();
+  const seatLimit = Math.max(0, Math.round(num(o.seatLimit) || 0));
+  return { enabled: true, day: o.day, time: o.time, duration: o.duration || '',
+    totalClasses: Math.max(0, Math.round(num(o.totalClasses) || 0)), seatLimit,
+    seatsTaken: taken, seatsLeft: seatLimit ? Math.max(0, seatLimit - taken) : null,
+    full: seatLimit > 0 && taken >= seatLimit,
+    startDate: o.startDate || '', area: o.area || 'সাভার', price: o.price,
+    description: o.description || '', includeVideos: !!o.includeVideos };
+  // NOTE: exact address + instructions are deliberately never in the public view.
+}
+function playableVideo(v) {
+  return v.kind === 'upload'
+    ? { id: v.id, title: v.title, kind: 'upload', src: '/course/media/' + encodeURIComponent(v.mediaId) }
+    : { id: v.id, title: v.title, kind: 'link', src: v.url };
+}
 function publicCourse() {
   const c = state.course;
   return { title: c.title, subtitle: c.subtitle, description: c.description, image: c.image,
     previewVideoUrl: c.previewVideoUrl || '', price: c.price,
     comparePrice: c.comparePrice && c.comparePrice > c.price ? c.comparePrice : null,
-    active: c.active !== false, learn: c.learn || [],
+    active: c.active !== false, recordedEnabled: c.recordedEnabled !== false,
+    offline: offlinePublic(),
+    learn: c.learn || [],
     bkashNumber: courseBkashNumber(),
     lessons: (c.lessons || []).map(l => ({ id: l.id, title: l.title, description: l.description || '',
-      freePreview: !!l.freePreview,
+      freePreview: !!l.freePreview, videoCount: (l.videos || []).length,
+      // Only free-preview lessons expose playable videos (incl. uploaded media ids).
+      ...(l.freePreview && (l.videos || []).length ? { videos: l.videos.map(playableVideo) } : {}),
       ...(l.freePreview && l.videoUrl ? { videoUrl: l.videoUrl } : {}) })) };
 }
 function validateCourse(input) {
@@ -411,15 +504,136 @@ function validateCourse(input) {
   for (const l of lessonsIn) {
     const lt = clean(l.title, 160);
     if (!lt) continue;
-    const videoUrl = clean(l.videoUrl, 500);
-    if (!videoOk(videoUrl)) throw Object.assign(new Error('"' + lt + '" লেসনের ভিডিও লিংক https:// দিয়ে শুরু হতে হবে'), { code: 400 });
+    const videosIn = Array.isArray(l.videos) ? l.videos.slice(0, 30)
+      : (l.videoUrl ? [{ title: lt, kind: 'link', url: l.videoUrl }] : []);
+    const videos = [];
+    for (const v of videosIn) {
+      const vt = clean(v.title, 160) || lt;
+      if (v.kind === 'upload') {
+        const mediaId = clean(v.mediaId, 80);
+        if (!mediaId)
+          throw Object.assign(new Error('"' + vt + '" ভিডিওটি আগে computer থেকে upload করুন, তারপর সেভ করুন'), { code: 400 });
+        if (!state.courseMedia.some(m => m.id === mediaId))
+          throw Object.assign(new Error('"' + vt + '" আপলোড করা ভিডিওটি পাওয়া যাচ্ছে না — আবার upload করুন'), { code: 400 });
+        const meta = state.courseMedia.find(m => m.id === mediaId);
+        videos.push({ id: clean(v.id, 60) || 'vid-' + crypto.randomBytes(4).toString('hex'),
+          title: vt, kind: 'upload', url: '', mediaId,
+          filename: meta.filename, contentType: meta.contentType, size: meta.size });
+      } else {
+        const url = clean(v.url || v.videoUrl, 500);
+        if (!url) continue;
+        if (!videoOk(url)) throw Object.assign(new Error('"' + vt + '" ভিডিও লিংক https:// দিয়ে শুরু হতে হবে'), { code: 400 });
+        videos.push({ id: clean(v.id, 60) || 'vid-' + crypto.randomBytes(4).toString('hex'),
+          title: vt, kind: 'link', url, mediaId: '', filename: '', contentType: '', size: 0 });
+      }
+    }
+    const firstLink = videos.find(v => v.kind === 'link');
     lessons.push({ id: clean(l.id, 60) || 'lesson-' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'),
-      title: lt, description: clean(l.description, 1000), videoUrl, freePreview: !!l.freePreview });
+      title: lt, description: clean(l.description, 1000), videos,
+      videoUrl: firstLink ? firstLink.url : '', freePreview: !!l.freePreview });
   }
+  // offline at-home class settings
+  const oIn = input.offline && typeof input.offline === 'object' ? input.offline
+    : (state.course.offline || {});
+  const offline = {
+    enabled: !!oIn.enabled,
+    day: OFFLINE_DAYS.includes(clean(oIn.day, 30)) ? clean(oIn.day, 30) : '',
+    time: clean(oIn.time, 60), duration: clean(oIn.duration, 80),
+    totalClasses: Math.max(0, Math.min(200, Math.round(num(oIn.totalClasses) || 0))),
+    seatLimit: Math.max(0, Math.min(500, Math.round(num(oIn.seatLimit) || 0))),
+    startDate: /^\d{4}-\d{2}-\d{2}$/.test(clean(oIn.startDate, 10)) ? clean(oIn.startDate, 10) : '',
+    area: clean(oIn.area, 120) || 'সাভার',
+    address: clean(oIn.address, 500), instructions: clean(oIn.instructions, 2000),
+    price: Math.round(num(oIn.price)) > 0 ? Math.round(num(oIn.price)) : price,
+    description: clean(oIn.description, 3000), includeVideos: !!oIn.includeVideos };
+  if (offline.enabled && (!offline.day || !offline.time || !offline.seatLimit || !offline.address))
+    throw Object.assign(new Error('বাসায় ক্লাস চালু করতে ক্লাসের দিন, সময়, আসন সংখ্যা আর বাসার ঠিকানা দিন (ঠিকানা শুধু approve করা স্টুডেন্টরা দেখবে)'), { code: 400 });
+  const recordedEnabled = input.recordedEnabled == null
+    ? state.course.recordedEnabled !== false : !!input.recordedEnabled;
+  if (input.active !== false && !recordedEnabled && !offline.enabled)
+    throw Object.assign(new Error('কমপক্ষে একটা চালু রাখুন — রেকর্ডেড ভিডিও অথবা বাসায় ক্লাস'), { code: 400 });
   return { title, subtitle: clean(input.subtitle, 300), description: clean(input.description, 4000),
     image, previewVideoUrl, price, comparePrice, active: input.active !== false,
+    recordedEnabled, offline,
     learn: (Array.isArray(input.learn) ? input.learn : []).map(x => clean(x, 160)).filter(Boolean).slice(0, 20),
     lessons, updatedAt: new Date().toISOString() };
+}
+// ----- uploaded course media storage (DB bytea / local files, meta in collection) -----
+function mediaDir() { return path.join(path.dirname(DATA_FILE), 'course-media'); }
+async function saveCourseMedia(meta, buf) {
+  if (pool) await pool.query('INSERT INTO unique_ghoor_course_media(id,content) VALUES($1,$2) ON CONFLICT(id) DO UPDATE SET content=$2', [meta.id, buf]);
+  else { fs.mkdirSync(mediaDir(), { recursive: true }); fs.writeFileSync(path.join(mediaDir(), meta.id), buf); }
+  state.courseMedia = state.courseMedia.filter(m => m.id !== meta.id);
+  state.courseMedia.push(meta);
+  await persistCollection('courseMedia');
+}
+async function deleteCourseMedia(id) {
+  if (pool) await pool.query('DELETE FROM unique_ghoor_course_media WHERE id=$1', [id]);
+  else { try { fs.unlinkSync(path.join(mediaDir(), id)); } catch {} }
+  state.courseMedia = state.courseMedia.filter(m => m.id !== id);
+}
+// After a course save, drop uploaded files no lesson references any more
+// (removed videos/lessons and abandoned uploads).
+async function cleanupCourseMedia() {
+  const used = new Set();
+  for (const l of state.course.lessons || [])
+    for (const v of l.videos || []) if (v.kind === 'upload' && v.mediaId) used.add(v.mediaId);
+  let changed = false;
+  for (const m of [...state.courseMedia])
+    if (!used.has(m.id)) { await deleteCourseMedia(m.id); changed = true; }
+  if (changed) await persistCollection('courseMedia');
+}
+function findMediaLesson(mediaId) {
+  for (const l of state.course.lessons || [])
+    if ((l.videos || []).some(v => v.kind === 'upload' && v.mediaId === mediaId)) return l;
+  return null;
+}
+function studentHasVideoAccess(enr) {
+  if (!enr || enr.status !== 'approved') return false;
+  if ((enr.mode || 'recorded') === 'recorded') return true;
+  return !!(state.course.offline && state.course.offline.includeVideos);
+}
+async function serveCourseMedia(req, res, mediaId) {
+  const meta = state.courseMedia.find(m => m.id === mediaId);
+  if (!meta) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('ভিডিও পাওয়া যায়নি'); }
+  const lesson = findMediaLesson(mediaId);
+  const allowed = isAdmin(req) || (lesson && lesson.freePreview) ||
+    studentHasVideoAccess(currentStudent(req));
+  if (!allowed) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+    return res.end('এই ভিডিও শুধু ভর্তি approve করা স্টুডেন্টদের জন্য।');
+  }
+  const total = meta.size;
+  let start = 0, end = total - 1, partial = false;
+  const range = req.headers.range;
+  if (range) {
+    const m = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+    if (m) {
+      if (m[1] === '' && m[2] !== '') { start = Math.max(0, total - Number(m[2])); }
+      else { start = Number(m[1] || 0); if (m[2] !== '') end = Math.min(end, Number(m[2])); }
+      if (start > end || start >= total) {
+        res.writeHead(416, { 'Content-Range': 'bytes */' + total }); return res.end();
+      }
+      partial = true;
+    }
+  }
+  const headers = { 'Content-Type': meta.contentType || 'video/mp4',
+    'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1,
+    'Cache-Control': 'private, no-store' };
+  if (partial) headers['Content-Range'] = `bytes ${start}-${end}/${total}`;
+  res.writeHead(partial ? 206 : 200, headers);
+  if (req.method === 'HEAD') return res.end();
+  if (pool) {
+    try {
+      const r = await pool.query('SELECT substring(content from $2::int for $3::int) AS chunk FROM unique_ghoor_course_media WHERE id=$1',
+        [mediaId, start + 1, end - start + 1]);
+      if (!r.rows.length) return res.end();
+      return res.end(r.rows[0].chunk);
+    } catch (e) { console.error('media read failed', e.message); return res.end(); }
+  }
+  const file = path.join(mediaDir(), mediaId);
+  if (!fs.existsSync(file)) return res.end();
+  return fs.createReadStream(file, { start, end }).pipe(res);
 }
 function studentKey(enr) {
   return crypto.createHash('sha256')
@@ -446,15 +660,27 @@ function currentStudent(req) {
 }
 function studentView(enr) {
   const approved = enr.status === 'approved';
-  return { name: enr.name, mobile: enr.mobile, status: enr.status,
+  const mode = enr.mode || 'recorded';
+  const videoAccess = studentHasVideoAccess(enr);
+  const o = state.course.offline || {};
+  return { name: enr.name, mobile: enr.mobile, status: enr.status, mode,
     courseTitle: state.course.title,
+    // Exact home address/instructions: approved offline students only.
+    ...(mode === 'offline' && approved ? { offline: { day: o.day, time: o.time,
+      duration: o.duration || '', totalClasses: o.totalClasses || 0,
+      startDate: o.startDate || '', area: o.area || '', address: o.address || '',
+      instructions: o.instructions || '', includeVideos: !!o.includeVideos } } : {}),
     lessons: (state.course.lessons || []).map(l => ({ id: l.id, title: l.title,
       description: l.description || '', freePreview: !!l.freePreview,
-      ...((approved || l.freePreview) && l.videoUrl ? { videoUrl: l.videoUrl } : {}) })) };
+      videoCount: (l.videos || []).length,
+      ...((videoAccess || l.freePreview) && (l.videos || []).length
+        ? { videos: l.videos.map(playableVideo) } : {}),
+      ...((videoAccess || l.freePreview) && l.videoUrl ? { videoUrl: l.videoUrl } : {}) })) };
 }
 function publicEnrollment(e) {
   return { id: e.id, name: e.name, mobile: e.mobile, bkashFrom: e.bkashFrom, trxId: e.trxId,
-    amount: e.amount, status: e.status, createdAt: e.createdAt, updatedAt: e.updatedAt || '' };
+    amount: e.amount, status: e.status, mode: e.mode || 'recorded',
+    createdAt: e.createdAt, updatedAt: e.updatedAt || '' };
 }
 
 // ---------- coupons + tracking ----------
@@ -469,6 +695,35 @@ function couponDiscount(coupon, subtotal) {
 function findCoupon(code) {
   const c = clean(code, 40).toUpperCase();
   return c ? state.coupons.find(x => x.code === c) : null;
+}
+// ---------- admin order review/detail (batch10) ----------
+function orderItemThumb(item) {
+  const p = state.products.find(x => x.id === item.productId);
+  const img = p && (p.media || []).find(m => m.type === 'image');
+  return img ? img.src : '/seed/birthday.svg';
+}
+function adminOrderView(order) {
+  return { ...order, source: order.source || 'Website',
+    items: (order.items || []).map(i => ({ ...i, thumb: orderItemThumb(i) })) };
+}
+function orderHistory(order) {
+  const mobile = normalizeMobile(order.mobile) || order.mobile;
+  const past = state.orders
+    .filter(o => o.id !== order.id && (normalizeMobile(o.mobile) || o.mobile) === mobile)
+    .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  const delivered = past.filter(o => o.status === 'delivered').length;
+  const cancelled = past.filter(o => o.status === 'cancelled').length;
+  return { total: past.length, delivered, cancelled,
+    risk: cancelled > 0, // honest flag from real history only
+    orders: past.map(o => ({ id: o.id, createdAt: o.createdAt, total: o.total,
+      status: o.status, items: (o.items || []).reduce((s, i) => s + (i.qty || 0), 0) })) };
+}
+function auditOrder(order, me, action) {
+  order.updatedAt = new Date().toISOString();
+  order.updatedBy = (me && (me.email || me.name || me.role)) || 'admin';
+  if (!Array.isArray(order.audit)) order.audit = [];
+  order.audit.push({ at: order.updatedAt, by: order.updatedBy, action });
+  if (order.audit.length > 50) order.audit = order.audit.slice(-50);
 }
 const sha256 = v => crypto.createHash('sha256').update(String(v).trim().toLowerCase()).digest('hex');
 function buildCapiPayload(order, settings, req) {
@@ -541,11 +796,17 @@ function chatAnswer(message) {
       (has('slice', 'স্লাইস') && p.category === 'স্লাইস কেক');
   });
   if (has('course', 'কোর্স', 'শিখ')) {
-    const c = state.course;
-    return { reply: c.title + ' — রেকর্ডেড ভিডিওতে ঘরে বসে শিখুন। দাম ' + c.price + ' টাকা। ' +
-      'ভর্তি হতে ওয়েবসাইটের Course পেজে যান (/course): bKash-এ টাকা পাঠিয়ে TrxID দিন, ' +
-      'আমরা পেমেন্ট চেক করে approve করলেই আপনার মোবাইল নম্বর + password দিয়ে login করে ভিডিও চালু হয়ে যাবে। ' +
-      'প্রশ্ন থাকলে WhatsApp করুন।', whatsapp: wa };
+    const c = state.course, o = c.offline || {};
+    let reply = c.title + '। ';
+    if (c.recordedEnabled !== false)
+      reply += 'রেকর্ডেড ভিডিওতে ঘরে বসে শেখা যাবে, দাম ' + c.price + ' টাকা। ';
+    if (o.enabled)
+      reply += 'আমাদের বাসায় এসেও শেখা যাবে — সপ্তাহে একদিন, প্রতি ' + o.day + ' ' + o.time +
+        ', দাম ' + o.price + ' টাকা। ';
+    reply += 'ভর্তি হতে ওয়েবসাইটের Course পেজে যান (/course): bKash-এ টাকা পাঠিয়ে TrxID দিন, ' +
+      'আমরা পেমেন্ট চেক করে approve করলেই আপনার মোবাইল নম্বর + password দিয়ে login করে সব তথ্য দেখতে পারবেন। ' +
+      'প্রশ্ন থাকলে WhatsApp করুন।';
+    return { reply, whatsapp: wa };
   }
   if (has('delivery charge', 'ডেলিভারি চার্জ', 'ডেলিভারি খরচ', 'charge কত', 'চার্জ কত')) {
     const free = Number(st.freeDeliveryMin) || 0;
@@ -679,7 +940,9 @@ async function handleApi(req, res, url) {
         name, mobile, address, area, deliveryDate, timeSlot, note, items,
         subtotal, discount, couponCode, deliveryCharge,
         total: Math.max(0, subtotal - discount) + deliveryCharge,
-        payment: payMethod, status: 'new', createdAt: new Date().toISOString()
+        payment: payMethod,
+        trxId: payMethod === 'bKash' ? clean(body.trxId, 40).toUpperCase().replace(/\s+/g, '') : '',
+        source: 'Website', status: 'new', createdAt: new Date().toISOString()
       };
       state.orders.unshift(order);
       await persistOrder(order);
@@ -704,6 +967,14 @@ async function handleApi(req, res, url) {
       if (rateLimited('enroll:' + ip, 10, 10 * 60 * 1000)) return sendJson(res, 429, { error: 'অনেকবার চেষ্টা হয়েছে, একটু পরে আবার করুন' });
       if (state.course.active === false) return sendJson(res, 400, { error: 'কোর্সে ভর্তি এখন বন্ধ আছে। WhatsApp-এ খবর নিন।' });
       const body = await readBody(req);
+      const mode = body.mode === 'offline' ? 'offline' : 'recorded';
+      const off = state.course.offline || {};
+      if (mode === 'recorded' && state.course.recordedEnabled === false)
+        return sendJson(res, 400, { error: 'রেকর্ডেড ভিডিও কোর্সে ভর্তি এখন বন্ধ আছে।' });
+      if (mode === 'offline' && !off.enabled)
+        return sendJson(res, 400, { error: 'বাসায় এসে শেখার ক্লাসে ভর্তি এখন বন্ধ আছে।' });
+      if (mode === 'offline' && off.seatLimit > 0 && offlineSeatsTaken() >= off.seatLimit)
+        return sendJson(res, 400, { error: 'দুঃখিত, বাসায় ক্লাসের সব আসন ভরে গেছে। পরের ব্যাচের খবর পেতে WhatsApp করুন।' });
       const name = clean(body.name, 100);
       const mobile = normalizeMobile(body.mobile);
       const bkashFrom = normalizeMobile(body.bkashFrom);
@@ -723,14 +994,17 @@ async function handleApi(req, res, url) {
         return sendJson(res, 400, { error: 'এই মোবাইল নম্বরে ভর্তি আগেই জমা হয়েছে, পেমেন্ট চেক হচ্ছে। login করে অবস্থা দেখুন।' });
       const now = new Date().toISOString();
       const enr = existing || { id: 'enr-' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'), createdAt: now };
-      Object.assign(enr, { name, mobile, bkashFrom, trxId, amount: state.course.price,
+      Object.assign(enr, { name, mobile, bkashFrom, trxId, mode,
+        amount: mode === 'offline' ? (off.price || state.course.price) : state.course.price,
         passwordHash: hashPassword(password), status: 'pending', updatedAt: now });
       if (!existing) state.enrollments.unshift(enr);
       await persistCollection('enrollments');
       res.writeHead(201, { 'Content-Type': 'application/json; charset=utf-8',
         'Set-Cookie': 'ug_student=' + encodeURIComponent(studentToken(enr)) + '; HttpOnly; Path=/; Max-Age=2592000; SameSite=Lax' });
       return res.end(JSON.stringify({ ok: true, status: 'pending', amount: enr.amount,
-        message: 'ভর্তি জমা হয়েছে। আমরা bKash পেমেন্ট চেক করে approve করলেই কোর্স চালু হয়ে যাবে। তখন আপনার মোবাইল নম্বর আর password দিয়ে login করে ভিডিও দেখতে পারবেন।' }));
+        message: mode === 'offline'
+          ? 'ভর্তি জমা হয়েছে। আমরা bKash পেমেন্ট চেক করে approve করলেই আপনার আসন নিশ্চিত হবে। তখন মোবাইল নম্বর আর password দিয়ে login করে ক্লাসের দিন, সময় আর বাসার ঠিকানা দেখতে পারবেন।'
+          : 'ভর্তি জমা হয়েছে। আমরা bKash পেমেন্ট চেক করে approve করলেই কোর্স চালু হয়ে যাবে। তখন আপনার মোবাইল নম্বর আর password দিয়ে login করে ভিডিও দেখতে পারবেন।' }));
     }
     if (req.method === 'POST' && pathName === '/api/course/login') {
       if (rateLimited('student-login:' + ip, 15, 10 * 60 * 1000)) return sendJson(res, 429, { error: 'অনেকবার ভুল চেষ্টা, ১০ মিনিট পরে আবার করুন' });
@@ -851,7 +1125,7 @@ async function handleApi(req, res, url) {
         const today = new Date().toISOString().slice(0, 10);
         return sendJson(res, 200, {
           todayOrders: state.orders.filter(o => (o.createdAt || '').slice(0, 10) === today).length,
-          pendingOrders: state.orders.filter(o => o.status === 'new').length,
+          pendingOrders: state.orders.filter(o => ['new', 'hold'].includes(o.status)).length,
           totalSales: state.orders.filter(o => ['confirmed', 'making', 'delivered'].includes(o.status)).reduce((s, o) => s + o.total, 0),
           productCount: state.products.length,
           pendingEnrollments: state.enrollments.filter(e => e.status === 'pending').length,
@@ -889,14 +1163,58 @@ async function handleApi(req, res, url) {
         if (q) list = list.filter(o => (o.id + ' ' + o.name + ' ' + o.mobile).toLowerCase().includes(q));
         return sendJson(res, 200, list);
       }
+      const adminOrderItems = pathName.match(/^\/api\/admin\/orders\/([^/]+)\/items$/);
+      if (adminOrderItems && req.method === 'PUT') {
+        const order = state.orders.find(o => o.id === decodeURIComponent(adminOrderItems[1]));
+        if (!order) return sendJson(res, 404, { error: 'অর্ডার পাওয়া যায়নি' });
+        if (['delivered', 'cancelled'].includes(order.status))
+          return sendJson(res, 400, { error: 'এই অর্ডার শেষ/বাতিল হয়ে গেছে, আর বদলানো যাবে না' });
+        const body = await readBody(req);
+        const itemsIn = Array.isArray(body.items) ? body.items : [];
+        if (!itemsIn.length) return sendJson(res, 400, { error: 'অর্ডারে অন্তত একটা কেক থাকতে হবে' });
+        const items = []; let subtotal = 0;
+        for (const it of itemsIn.slice(0, 20)) {
+          const p = state.products.find(x => x.id === it.productId);
+          if (!p) return sendJson(res, 400, { error: 'একটি প্রোডাক্ট আর নেই, পেজ রিফ্রেশ করুন' });
+          const size = p.sizes.find(s => s.label === it.sizeLabel);
+          if (!size || size.price <= 0) return sendJson(res, 400, { error: p.name + ' — এই সাইজের দাম ঠিক নেই' });
+          const qty = Math.min(20, Math.max(1, Math.round(num(it.qty) || 1)));
+          const lineTotal = size.price * qty; // server price only, never client price
+          subtotal += lineTotal;
+          items.push({ productId: p.id, name: p.name, sizeLabel: size.label, price: size.price, qty, lineTotal,
+            flavour: clean(it.flavour, 60), cakeMessage: clean(it.cakeMessage, 120) });
+        }
+        let discount = 0;
+        if (order.couponCode) {
+          const coupon = findCoupon(order.couponCode);
+          if (coupon) { const out = couponDiscount(coupon, subtotal); discount = out.error ? 0 : out.discount; }
+        }
+        order.items = items;
+        order.subtotal = subtotal;
+        order.discount = discount;
+        if (body.deliveryCharge != null)
+          order.deliveryCharge = Math.min(10000, Math.max(0, Math.round(num(body.deliveryCharge) || 0)));
+        order.total = Math.max(0, subtotal - discount) + (Number(order.deliveryCharge) || 0);
+        auditOrder(order, me, 'items-edited');
+        await persistOrder(order);
+        return sendJson(res, 200, { order: adminOrderView(order), history: orderHistory(order) });
+      }
       const adminOrder = pathName.match(/^\/api\/admin\/orders\/([^/]+)$/);
+      if (adminOrder && req.method === 'GET') {
+        const order = state.orders.find(o => o.id === decodeURIComponent(adminOrder[1]));
+        if (!order) return sendJson(res, 404, { error: 'অর্ডার পাওয়া যায়নি' });
+        return sendJson(res, 200, { order: adminOrderView(order), history: orderHistory(order) });
+      }
       if (adminOrder && req.method === 'PUT') {
         const order = state.orders.find(o => o.id === decodeURIComponent(adminOrder[1]));
         if (!order) return sendJson(res, 404, { error: 'অর্ডার পাওয়া যায়নি' });
         const body = await readBody(req);
         if (!STATUSES.includes(body.status)) return sendJson(res, 400, { error: 'ভুল status' });
+        const allowed = STATUS_TRANSITIONS[order.status] || [order.status];
+        if (!allowed.includes(body.status))
+          return sendJson(res, 400, { error: 'এই অর্ডার এখন এই অবস্থায় নেওয়া যাবে না' });
         order.status = body.status;
-        order.updatedAt = new Date().toISOString();
+        auditOrder(order, me, 'status:' + body.status);
         await persistOrder(order);
         return sendJson(res, 200, order);
       }
@@ -1036,21 +1354,57 @@ async function handleApi(req, res, url) {
         }
         return sendJson(res, 200, { ok: true, changed, products: state.products });
       }
-      // recorded-video course: content + enrollments (owner + admin/worker)
+      // course: content + enrollments (owner + admin/worker)
       if (req.method === 'GET' && pathName === '/api/admin/course')
         return sendJson(res, 200, { course: state.course, bkashNumber: courseBkashNumber(),
+          maxVideoUploadMb: Math.round(MAX_VIDEO_UPLOAD / 1024 / 1024),
+          offlineSeats: { taken: offlineSeatsTaken(),
+            limit: (state.course.offline && state.course.offline.seatLimit) || 0 },
           enrollments: state.enrollments.map(publicEnrollment) });
       if (req.method === 'PUT' && pathName === '/api/admin/course') {
         try { state.course = validateCourse(await readBody(req)); }
         catch (e) { return sendJson(res, e.code || 500, { error: e.message }); }
         await persistCollection('course');
+        await cleanupCourseMedia();
         return sendJson(res, 200, { course: state.course });
+      }
+      // direct lesson-video upload from computer (raw file body, progress in admin UI)
+      if (req.method === 'POST' && pathName === '/api/admin/course/media') {
+        const filename = clean(url.searchParams.get('filename') || 'video.mp4', 200);
+        const ext = path.extname(filename).toLowerCase();
+        const contentType = VIDEO_TYPES[ext];
+        if (!contentType)
+          return sendJson(res, 400, { error: 'শুধু MP4, WebM বা MOV ভিডিও upload করা যাবে। অন্য ফরম্যাট হলে YouTube-এ Unlisted করে লিংক দিন।' });
+        let buf;
+        try { buf = await readRawBody(req, MAX_VIDEO_UPLOAD); }
+        catch (e) { return sendJson(res, e.code || 500, { error: e.message }); }
+        if (!buf.length) return sendJson(res, 400, { error: 'ভিডিও ফাইলটি খালি — আবার বেছে upload করুন' });
+        // sniff real container so a renamed non-video cannot be stored
+        const isWebm = buf.length > 4 && buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3;
+        const isMp4Mov = buf.length > 8 && buf.toString('ascii', 4, 8) === 'ftyp';
+        if ((ext === '.webm' && !isWebm) || (ext !== '.webm' && !isMp4Mov))
+          return sendJson(res, 400, { error: 'ফাইলটি আসল ভিডিও মনে হচ্ছে না — MP4/WebM/MOV ভিডিও ফাইল বেছে দিন' });
+        const meta = { id: 'media-' + Date.now().toString(36) + crypto.randomBytes(6).toString('hex'),
+          filename, contentType, size: buf.length, createdAt: new Date().toISOString() };
+        await saveCourseMedia(meta, buf);
+        return sendJson(res, 201, { ok: true, media: meta,
+          message: 'ভিডিও upload হয়েছে — এখন কোর্স সেভ করুন, তাহলেই স্টুডেন্টরা দেখতে পারবে' });
+      }
+      const mediaDelMatch = pathName.match(/^\/api\/admin\/course\/media\/([^/]+)$/);
+      if (mediaDelMatch && req.method === 'DELETE') {
+        const id = decodeURIComponent(mediaDelMatch[1]);
+        await deleteCourseMedia(id);
+        await persistCollection('courseMedia');
+        return sendJson(res, 200, { ok: true });
       }
       if (req.method === 'GET' && pathName === '/api/admin/enrollments') {
         const q = (url.searchParams.get('q') || '').toLowerCase();
         const status = url.searchParams.get('status');
+        const modeF = url.searchParams.get('mode');
         let list = state.enrollments;
         if (status) list = list.filter(e => e.status === status);
+        if (modeF === 'offline' || modeF === 'recorded')
+          list = list.filter(e => (e.mode || 'recorded') === modeF);
         if (q) list = list.filter(e => (e.name + ' ' + e.mobile + ' ' + e.trxId).toLowerCase().includes(q));
         return sendJson(res, 200, list.map(publicEnrollment));
       }
@@ -1165,7 +1519,7 @@ function productStartPrice(p) {
   const ps = (p.sizes || []).map(x => x.price).filter(x => x > 0);
   return ps.length ? Math.min(...ps) : 0;
 }
-const SEO_CACHE = '20261222batch8';
+const SEO_CACHE = '20261222batch10';
 const DEFAULT_SEO_TITLE = 'Unique Ghoor | সাভারে কেক অর্ডার — Birthday Cake Home Delivery in Savar';
 const DEFAULT_SEO_DESC = 'Unique Ghoor সাভারের কেকের দোকান — জন্মদিনের কাস্টম কেক, চকলেট, ভ্যানিলা, রেড ভেলভেট, রসমালাই ও স্লাইস কেক। হাফ পাউন্ড ৳200, ১ পাউন্ড ৳400, ২ পাউন্ড ৳800। সাভারে হোম ডেলিভারি, ক্যাশ অন ডেলিভারি। Roisul Group Of Industry-এর প্রতিষ্ঠান।';
 function intlPhone(v) {
@@ -1508,8 +1862,8 @@ function videoEmbedHtml(src, title) {
   else if (/facebook\.com|fb\.watch/.test(src))
     embed = 'https://www.facebook.com/plugins/video.php?href=' + encodeURIComponent(src) + '&show_text=false';
   if (embed) return `<div class="course-video"><iframe src="${escHtml(embed)}" title="${escHtml(title || 'ভিডিও')}" loading="lazy" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`;
-  if (/\.mp4($|\?)/i.test(src))
-    return `<div class="course-video"><video controls preload="metadata" src="${escHtml(src)}"></video></div>`;
+  if (/\.(mp4|webm|mov)($|\?)/i.test(src) || src.startsWith('/course/media/'))
+    return `<div class="course-video"><video controls preload="metadata" playsinline src="${escHtml(src)}"></video></div>`;
   return `<p><a class="btn btn-outline" href="${escHtml(src)}" target="_blank" rel="noopener">ভিডিও দেখুন</a></p>`;
 }
 function courseTrackingScript() {
@@ -1545,12 +1899,18 @@ if(ef)ef.addEventListener('submit',function(e){e.preventDefault();
 var fd=new FormData(ef),btn=ef.querySelector('button[type=submit]'),box=document.getElementById('enrollMsg');
 btn.disabled=true;box.innerHTML='';
 post('/api/course/enroll',{name:fd.get('name'),mobile:fd.get('mobile'),password:fd.get('password'),
+mode:fd.get('mode')||'recorded',
 bkashFrom:fd.get('bkashFrom'),trxId:fd.get('trxId')}).then(function(d){
 if(window.ugPurchase)ugPurchase(d.amount,'course-'+String(fd.get('trxId')||'').toUpperCase());
 box.innerHTML='<div class="course-ok">'+d.message+'<br><a href="/course/my">আমার কোর্সে যান</a></div>';
 ef.reset();
 }).catch(function(err){box.innerHTML='<div class="course-err">'+err.message+'</div>';})
 .then(function(){btn.disabled=false;});});
+document.querySelectorAll('input[name="mode"]').forEach(function(r){
+r.addEventListener('change',function(){
+var price=r.getAttribute('data-price');
+document.querySelectorAll('[data-enroll-amount]').forEach(function(el){el.textContent='\u09F3'+price;});
+});});
 var lf=document.getElementById('studentLoginForm');
 if(lf)lf.addEventListener('submit',function(e){e.preventDefault();
 var fd=new FormData(lf),box=document.getElementById('loginMsg');
@@ -1594,51 +1954,85 @@ function serveCoursePage(req, res) {
   const lessonRows = (c.lessons || []).map((l, i) => `<li class="course-lesson-row">
       <span class="course-lesson-no">${i + 1}</span>
       <span class="course-lesson-main"><b>${escHtml(l.title)}</b>
-      ${l.description ? `<small>${escHtml(l.description)}</small>` : ''}</span>
+      ${l.description ? `<small>${escHtml(l.description)}</small>` : ''}
+      ${(l.videos || []).length > 1 ? `<small>${l.videos.length}টি ভিডিও</small>` : ''}</span>
       ${l.freePreview ? '<span class="course-free">ফ্রি প্রিভিউ</span>'
         : '<span class="course-lock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>লক করা</span>'}
     </li>`).join('');
-  const freeLessons = (c.lessons || []).filter(l => l.freePreview && l.videoUrl);
+  const freeLessons = (c.lessons || []).filter(l => l.freePreview && (l.videos || []).length);
+  const off = offlinePublic();
+  const recordedOn = c.recordedEnabled !== false;
+  const offlineOn = !!off.enabled;
+  const anyModeOn = recordedOn || offlineOn;
+  const defaultMode = recordedOn ? 'recorded' : 'offline';
+  const defaultPrice = recordedOn ? c.price : off.price;
+  const modeCards = (recordedOn || offlineOn) ? `<section class="course-block"><h2>কিভাবে শিখবেন?</h2>
+    <div class="course-modes">
+    ${recordedOn ? `<div class="course-mode-card">
+      <h3>রেকর্ডেড ভিডিও</h3><p class="course-mode-price">৳${c.price}</p>
+      <p>ঘরে বসে নিজের গতিতে ভিডিও দেখে শিখুন। ভর্তি approve হলেই login-এ সব ভিডিও চালু।</p></div>` : ''}
+    ${offlineOn ? `<div class="course-mode-card course-mode-offline">
+      <h3>বাসায় এসে শেখা</h3><p class="course-mode-price">৳${off.price}</p>
+      <ul class="course-offline-facts">
+        <li>ক্লাস: প্রতি <b>${escHtml(off.day)}</b>, ${escHtml(off.time)}${off.duration ? ' (' + escHtml(off.duration) + ')' : ''}</li>
+        ${off.totalClasses ? `<li>মোট ${off.totalClasses}টি ক্লাস (সপ্তাহে একদিন)</li>` : '<li>সপ্তাহে একদিন ক্লাস</li>'}
+        ${off.startDate ? `<li>শুরু: ${escHtml(off.startDate)}</li>` : ''}
+        <li>জায়গা: আমাদের বাসা, ${escHtml(off.area)} (সঠিক ঠিকানা ভর্তি approve হলে login-এ দেখবেন)</li>
+        <li>${off.full ? '<b class="course-full">সব আসন ভরে গেছে</b>'
+          : off.seatsLeft != null ? 'আসন বাকি: <b>' + off.seatsLeft + 'টি</b> (মোট ' + off.seatLimit + 'টি)' : ''}</li>
+      </ul>
+      ${off.description ? off.description.split('\n').filter(Boolean).map(x => `<p>${escHtml(x)}</p>`).join('') : ''}
+    </div>` : ''}
+    </div></section>` : '';
   const body = `<nav class="seo-crumb" aria-label="breadcrumb"><a href="/">হোম</a> › <span>কেক কোর্স</span></nav>
   <article class="course-page">
     <div class="course-hero">
       <div>
-        <p class="eyebrow">রেকর্ডেড ভিডিও কোর্স</p>
+        <p class="eyebrow">${recordedOn && offlineOn ? 'রেকর্ডেড ভিডিও + বাসায় ক্লাস' : offlineOn ? 'বাসায় এসে শেখার কোর্স' : 'রেকর্ডেড ভিডিও কোর্স'}</p>
         <h1>${escHtml(c.title)}</h1>
         ${c.subtitle ? `<p class="course-subtitle">${escHtml(c.subtitle)}</p>` : ''}
-        <p class="course-price">৳${c.price}${save ? ` <s>৳${c.comparePrice}</s> <span class="save-badge">Save ৳${save}</span>` : ''}</p>
+        <p class="course-price">৳${defaultPrice}${recordedOn && save ? ` <s>৳${c.comparePrice}</s> <span class="save-badge">Save ৳${save}</span>` : ''}</p>
         <p>${escHtml(c.description)}</p>
         <div class="seo-cta">
-          ${c.active === false ? '<span class="course-closed">ভর্তি এখন বন্ধ আছে</span>'
+          ${c.active === false || !anyModeOn ? '<span class="course-closed">ভর্তি এখন বন্ধ আছে</span>'
             : '<a class="btn btn-orange" href="#enroll">এখনই ভর্তি হোন</a>'}
           <a class="btn btn-outline" href="/course/login">স্টুডেন্ট login</a>
         </div>
       </div>
       <div class="course-hero-img"><img src="${escHtml(c.image || '/seed/course.svg')}" alt="${escHtml(c.title)}"></div>
     </div>
+    ${modeCards}
     ${c.previewVideoUrl ? `<section class="course-block"><h2>কোর্সের প্রিভিউ ভিডিও</h2>${videoEmbedHtml(c.previewVideoUrl, c.title + ' প্রিভিউ')}</section>` : ''}
     ${(c.learn || []).length ? `<section class="course-block"><h2>এই কোর্সে যা শিখবেন</h2>
       <ul class="course-learn">${c.learn.map(x => `<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5l5 5L20 6.5"/></svg>${escHtml(x)}</li>`).join('')}</ul></section>` : ''}
-    <section class="course-block"><h2>লেসনগুলো (${(c.lessons || []).length}টি ভিডিও)</h2>
+    ${recordedOn ? `<section class="course-block"><h2>লেসনগুলো (${(c.lessons || []).length}টি লেসন)</h2>
       <ul class="course-lessons">${lessonRows || '<li>লেসন শীঘ্রই যোগ হবে।</li>'}</ul>
-      <p class="course-note">ভর্তি approve হলেই সব ভিডিও আপনার login-এ চালু হয়ে যাবে।</p></section>
-    ${freeLessons.map(l => `<section class="course-block"><h2>ফ্রি প্রিভিউ: ${escHtml(l.title)}</h2>${videoEmbedHtml(l.videoUrl, l.title)}</section>`).join('')}
-    ${c.active === false ? `<section class="course-block" id="enroll"><h2>ভর্তি এখন বন্ধ</h2>
+      <p class="course-note">ভর্তি approve হলেই সব ভিডিও আপনার login-এ চালু হয়ে যাবে।</p></section>` : ''}
+    ${freeLessons.map(l => `<section class="course-block"><h2>ফ্রি প্রিভিউ: ${escHtml(l.title)}</h2>${l.videos.map(v => (l.videos.length > 1 ? `<h3 class="course-video-title">${escHtml(v.title)}</h3>` : '') + videoEmbedHtml(v.kind === 'upload' ? '/course/media/' + encodeURIComponent(v.mediaId) : v.url, v.title)).join('')}</section>`).join('')}
+    ${c.active === false || !anyModeOn ? `<section class="course-block" id="enroll"><h2>ভর্তি এখন বন্ধ</h2>
       <p>আবার চালু হলে এখানেই ভর্তি হতে পারবেন। খবর পেতে <a href="${escHtml(wa)}" target="_blank" rel="noopener">WhatsApp করুন</a>।</p></section>`
-    : `<section class="course-block course-enroll" id="enroll"><h2>ভর্তি হোন — ৳${c.price}</h2>
+    : `<section class="course-block course-enroll" id="enroll"><h2>ভর্তি হোন — <span data-enroll-amount>৳${defaultPrice}</span></h2>
       <ol class="course-steps">
-        <li>bKash <b>Send Money</b> করুন এই নম্বরে: <b class="course-bkash">${escHtml(bkash)}</b> — পরিমাণ <b>৳${c.price}</b></li>
+        <li>নিচে বেছে নিন কিভাবে শিখবেন${recordedOn && offlineOn ? ' (রেকর্ডেড ভিডিও / বাসায় এসে)' : ''}।</li>
+        <li>bKash <b>Send Money</b> করুন এই নম্বরে: <b class="course-bkash">${escHtml(bkash)}</b> — পরিমাণ <b data-enroll-amount>৳${defaultPrice}</b></li>
         <li>টাকা পাঠানোর পর পাওয়া <b>TrxID</b> নিচের ফর্মে দিন, নিজের মোবাইল নম্বর আর একটা password ঠিক করুন।</li>
-        <li>আমরা পেমেন্ট চেক করে <b>approve</b> করলেই কোর্স চালু হবে — তখন মোবাইল নম্বর + password দিয়ে login করে সব ভিডিও দেখতে পারবেন।</li>
+        <li>আমরা পেমেন্ট চেক করে <b>approve</b> করলেই কোর্স চালু হবে — রেকর্ডেড হলে login-এ ভিডিও, বাসায় ক্লাস হলে login-এ ক্লাসের দিন আর বাসার ঠিকানা দেখতে পারবেন।</li>
       </ol>
       <form id="enrollForm" class="course-form">
+        ${recordedOn && offlineOn ? `<div class="field"><label>কিভাবে শিখবেন?</label>
+          <label class="course-mode-radio"><input type="radio" name="mode" value="recorded" data-price="${c.price}" checked>
+            <span><b>রেকর্ডেড ভিডিও — ৳${c.price}</b><small>ঘরে বসে ভিডিও দেখে শিখুন</small></span></label>
+          <label class="course-mode-radio"><input type="radio" name="mode" value="offline" data-price="${off.price}" ${off.full ? 'disabled' : ''}>
+            <span><b>বাসায় এসে শেখা — ৳${off.price}</b><small>প্রতি ${escHtml(off.day)} ${escHtml(off.time)}, ${escHtml(off.area)}${off.full ? ' — সব আসন ভরে গেছে' : off.seatsLeft != null ? ' — আসন বাকি ' + off.seatsLeft + 'টি' : ''}</small></span></label>
+        </div>`
+        : `<input type="hidden" name="mode" value="${defaultMode}">`}
         <div class="field"><label>আপনার নাম</label><input name="name" required autocomplete="name" placeholder="পুরো নাম"></div>
         <div class="field"><label>মোবাইল নম্বর (login-এর জন্য)</label><input name="mobile" required inputmode="tel" autocomplete="tel" placeholder="01XXXXXXXXX"></div>
         <div class="field"><label>Password ঠিক করুন (কমপক্ষে 6 অক্ষর, মনে রাখুন)</label><input name="password" type="password" required minlength="6" autocomplete="new-password" placeholder="নিজের password"></div>
         <div class="field"><label>যে bKash নম্বর থেকে টাকা পাঠিয়েছেন</label><input name="bkashFrom" required inputmode="tel" placeholder="01XXXXXXXXX"></div>
         <div class="field"><label>bKash TrxID</label><input name="trxId" required autocomplete="off" placeholder="যেমন: 9HX7K2LMNP"></div>
         <div id="enrollMsg"></div>
-        <button class="btn btn-orange btn-block" type="submit">ভর্তি জমা দিন — ৳${c.price}</button>
+        <button class="btn btn-orange btn-block" type="submit">ভর্তি জমা দিন — <span data-enroll-amount>৳${defaultPrice}</span></button>
         <p class="course-note">আগেই ভর্তি হয়েছেন? <a href="/course/login">Login করুন</a> · সমস্যা হলে <a href="${escHtml(wa)}" target="_blank" rel="noopener">WhatsApp করুন ${escHtml(st.whatsapp || '')}</a></p>
       </form></section>`}
   </article>`;
@@ -1679,12 +2073,15 @@ function serveCourseMy(req, res) {
   if (!enr) {
     inner = `<section class="course-block course-enroll course-login-box">
       <h1 class="course-login-title">আগে login করুন</h1>
-      <p>কোর্সের ভিডিও দেখতে মোবাইল নম্বর আর password দিয়ে login করুন।</p>
+      <p>আপনার কোর্স দেখতে মোবাইল নম্বর আর password দিয়ে login করুন।</p>
       <p><a class="btn btn-orange" href="/course/login">Login করুন</a>
       <a class="btn btn-outline" href="/course">কোর্স দেখুন</a></p></section>`;
   } else if (enr.status !== 'approved') {
+    const offlineMode = (enr.mode || 'recorded') === 'offline';
     const msg = enr.status === 'pending'
-      ? 'আপনার ভর্তি জমা হয়েছে, bKash পেমেন্ট চেক হচ্ছে। আমরা approve করলেই এখানে সব ভিডিও চালু হয়ে যাবে — একটু অপেক্ষা করুন, পরে আবার login করে দেখুন।'
+      ? (offlineMode
+        ? 'আপনার ভর্তি জমা হয়েছে, bKash পেমেন্ট চেক হচ্ছে। আমরা approve করলেই এখানে ক্লাসের দিন, সময় আর বাসার ঠিকানা দেখতে পারবেন — একটু অপেক্ষা করুন, পরে আবার login করে দেখুন।'
+        : 'আপনার ভর্তি জমা হয়েছে, bKash পেমেন্ট চেক হচ্ছে। আমরা approve করলেই এখানে সব ভিডিও চালু হয়ে যাবে — একটু অপেক্ষা করুন, পরে আবার login করে দেখুন।')
       : enr.status === 'rejected'
       ? 'দুঃখিত, আপনার ভর্তি approve হয়নি — পেমেন্ট মেলেনি হতে পারে। TrxID ঠিক আছে কিনা দেখে WhatsApp-এ যোগাযোগ করুন, আমরা ঠিক করে দেবো।'
       : 'আপনার কোর্সের access এখন বন্ধ আছে। কারণ জানতে WhatsApp-এ যোগাযোগ করুন।';
@@ -1694,25 +2091,47 @@ function serveCourseMy(req, res) {
       <p><a class="btn btn-green" href="${escHtml(wa)}" target="_blank" rel="noopener">WhatsApp করুন</a>
       <button class="btn btn-outline" type="button" id="studentLogout">Logout</button></p></section>`;
   } else {
+    const mode = enr.mode || 'recorded';
+    const o = c.offline || {};
+    const videoAccess = studentHasVideoAccess(enr);
     const lessons = c.lessons || [];
-    const first = lessons.find(l => l.videoUrl);
-    inner = `<section class="course-my">
-      <p class="eyebrow">আমার কোর্স</p>
-      <h1 class="course-my-title">${escHtml(c.title)}</h1>
-      <p>আসসালামু আলাইকুম, ${escHtml(enr.name)} — সব ভিডিও চালু আছে। নিজের গতিতে দেখুন, বারবার দেখতে পারবেন।</p>
-      <div id="lessonPlayer">${first ? videoEmbedHtml(first.videoUrl, first.title)
+    const playable = [];
+    lessons.forEach((l, i) => (l.videos || []).forEach(v => playable.push({ lesson: l, lessonNo: i + 1, video: v })));
+    const first = playable[0];
+    const videoSrc = v => v.kind === 'upload' ? '/course/media/' + encodeURIComponent(v.mediaId) : v.url;
+    const offlineCard = mode === 'offline' ? `<section class="course-block course-offline-my">
+      <h2>বাসায় ক্লাসের তথ্য</h2>
+      <ul class="course-offline-facts">
+        <li>ক্লাস: প্রতি <b>${escHtml(o.day || '')}</b>, ${escHtml(o.time || '')}${o.duration ? ' (' + escHtml(o.duration) + ')' : ''}</li>
+        ${o.totalClasses ? `<li>মোট ${o.totalClasses}টি ক্লাস (সপ্তাহে একদিন)</li>` : ''}
+        ${o.startDate ? `<li>শুরু: <b>${escHtml(o.startDate)}</b></li>` : ''}
+        <li>বাসার ঠিকানা: <b>${escHtml(o.address || '')}</b></li>
+      </ul>
+      ${o.instructions ? o.instructions.split('\n').filter(Boolean).map(x => `<p>${escHtml(x)}</p>`).join('') : ''}
+      <p><a class="btn btn-green" href="${escHtml(wa)}" target="_blank" rel="noopener">WhatsApp করুন</a></p>
+    </section>` : '';
+    const videosHtml = videoAccess ? `
+      <div id="lessonPlayer">${first ? videoEmbedHtml(videoSrc(first.video), first.video.title)
         : '<p class="course-note">ভিডিও শীঘ্রই যোগ হবে।</p>'}</div>
       <h2>সব লেসন (${lessons.length}টি)</h2>
       <div class="course-my-lessons">
-      ${lessons.map((l, i) => l.videoUrl
-        ? `<button type="button" class="course-my-lesson${first && l.id === first.id ? ' active' : ''}" data-lesson-video="${escHtml(videoEmbedHtml(l.videoUrl, l.title))}">
+      ${lessons.map((l, i) => (l.videos || []).length
+        ? l.videos.map((v, vi) => `<button type="button" class="course-my-lesson${first && first.video.id === v.id ? ' active' : ''}" data-lesson-video="${escHtml(videoEmbedHtml(videoSrc(v), v.title))}">
             <span class="course-lesson-no">${i + 1}</span>
-            <span class="course-lesson-main"><b>${escHtml(l.title)}</b>
-            ${l.description ? `<small>${escHtml(l.description)}</small>` : ''}</span>
-            <span class="course-play"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>দেখুন</span></button>`
+            <span class="course-lesson-main"><b>${escHtml(l.videos.length > 1 ? l.title + ' — ' + v.title : l.title)}</b>
+            ${l.description && vi === 0 ? `<small>${escHtml(l.description)}</small>` : ''}</span>
+            <span class="course-play"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>দেখুন</span></button>`).join('')
         : `<div class="course-my-lesson is-soon"><span class="course-lesson-no">${i + 1}</span>
             <span class="course-lesson-main"><b>${escHtml(l.title)}</b><small>ভিডিও শীঘ্রই আসছে</small></span></div>`).join('')}
-      </div>
+      </div>` : '';
+    inner = `<section class="course-my">
+      <p class="eyebrow">আমার কোর্স${mode === 'offline' ? ' — বাসায় ক্লাস' : ' — রেকর্ডেড ভিডিও'}</p>
+      <h1 class="course-my-title">${escHtml(c.title)}</h1>
+      <p>আসসালামু আলাইকুম, ${escHtml(enr.name)} — ${mode === 'offline'
+        ? 'আপনার আসন নিশ্চিত হয়েছে। ক্লাসের দিন বাসায় চলে আসুন।' + (videoAccess ? ' রেকর্ডেড ভিডিওগুলোও নিচে চালু আছে।' : '')
+        : 'সব ভিডিও চালু আছে। নিজের গতিতে দেখুন, বারবার দেখতে পারবেন।'}</p>
+      ${offlineCard}
+      ${videosHtml}
       <p><button class="btn btn-outline" type="button" id="studentLogout">Logout</button>
       <a class="btn btn-green" href="${escHtml(wa)}" target="_blank" rel="noopener">প্রশ্ন থাকলে WhatsApp</a></p>
     </section>`;
@@ -1720,7 +2139,7 @@ function serveCourseMy(req, res) {
   const body = `<nav class="seo-crumb" aria-label="breadcrumb"><a href="/">হোম</a> › <a href="/course">কেক কোর্স</a> › <span>আমার কোর্স</span></nav>${inner}`;
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(seoPageShell(req, { title: 'আমার কোর্স | ' + c.title + ' — ' + shop,
-    desc: 'আপনার কেক কোর্সের রেকর্ডেড ভিডিও।', canonical: base + '/course/my',
+    desc: 'আপনার কেক কোর্স।', canonical: base + '/course/my',
     image: absUrl(base, '/logo.png'), imageAlt: shop + ' logo', graph: [bakerySchema(req)],
     body, robots: 'noindex,nofollow', script: COURSE_FORM_SCRIPT }));
 }
@@ -1771,7 +2190,7 @@ function serveLinkTree(req, res) {
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/styles.css?v=20261222batch8">
+<link rel="stylesheet" href="/styles.css?v=20261222batch10">
 <style>body{font-family:"${font}","Hind Siliguri",system-ui,-apple-system,"Segoe UI","Noto Sans Bengali",sans-serif;font-size:${Math.min(20, Math.max(15, Number(st.baseFontSize) || 17))}px}</style>
 </head>
 <body>
@@ -1812,6 +2231,7 @@ function serveStatic(req, res, url) {
   }
   if (p === '/links') { res.writeHead(301, { Location: '/link-tree' }); return res.end(); }
   if (p === '/link-tree' || p === '/link-tree/') return serveLinkTree(req, res);
+  if (p.startsWith('/course/media/')) return serveCourseMedia(req, res, decodeURIComponent(p.slice(14).replace(/\/$/, '')));
   if (p === '/course' || p === '/course/') return serveCoursePage(req, res);
   if (p === '/course/login') return serveCourseLogin(req, res);
   if (p === '/course/my') return serveCourseMy(req, res);

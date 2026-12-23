@@ -720,7 +720,8 @@ function renderCart() {
           <span>ক্যাশ অন ডেলিভারি<small>কেক হাতে পেয়ে টাকা দিন</small></span></label>` : ''}
         ${settings.bkashEnabled ? `<label class="pay-opt"><input type="radio" name="paymentMethod" value="bkash" ${settings.codEnabled === false ? 'checked' : ''}>
           <span>bKash<small>${settings.bkashNumber ? 'নম্বর: ' + esc(settings.bkashNumber) + ' — ' : ''}${esc(settings.bkashInstructions || 'Send Money করে TrxID WhatsApp-এ পাঠিয়ে দিন')}</small></span></label>` : ''}
-      </div></div>
+      </div>${settings.bkashEnabled ? `<div class="field" style="margin-top:12px"><label>bKash TrxID (bKash-এ পেমেন্ট করলে)</label>
+        <input name="trxId" maxlength="40" autocomplete="off" placeholder="যেমন: 9HX7K2LMNP"></div>` : ''}</div>
     </form>`;
   const sub = cartSubtotal(), fee = deliveryFee();
   const discount = appliedCoupon ? Math.min(appliedCoupon.discount, sub) : 0;

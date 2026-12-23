@@ -2,7 +2,8 @@
 const $ = s => document.querySelector(s);
 const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const taka = n => '৳' + Number(n || 0).toLocaleString('en-IN');
-const STATUS = { new: 'নতুন', confirmed: 'কনফার্ম', making: 'বানানো হচ্ছে', delivered: 'ডেলিভারি হয়েছে', cancelled: 'বাতিল' };
+const STATUS = { new: 'নতুন', hold: 'Hold for review', confirmed: 'কনফার্ম', making: 'বানানো হচ্ছে', delivered: 'ডেলিভারি হয়েছে', cancelled: 'বাতিল' };
+const STATUS_EN = { new: 'New · Review', hold: 'Hold for review', confirmed: 'Confirmed', making: 'Making', delivered: 'Delivered', cancelled: 'Rejected / Cancelled' };
 let tab = 'dashboard';
 let orderQuery = '';
 let adminEmail = '', adminRole = '', adminName = '';
@@ -143,7 +144,13 @@ function renderShell() {
   ({ theme: renderTheme, dashboard: renderDashboard, products: renderProducts, offers: renderOffers,
      orders: renderOrders, categories: renderCategories, coupons: renderCoupons, reviews: renderReviews,
      blog: renderBlog, course: renderCourse, store: renderStore, account: renderAccount })[tab]();
+  const om = location.hash.match(/^#order=(.+)$/);
+  if (om && !document.querySelector('#orderModal')) openOrderDetail(decodeURIComponent(om[1]));
 }
+window.addEventListener('hashchange', () => {
+  const om = location.hash.match(/^#order=(.+)$/);
+  if (om && !document.querySelector('#orderModal')) openOrderDetail(decodeURIComponent(om[1]));
+});
 
 // ---------- dashboard ----------
 async function renderDashboard() {
@@ -158,7 +165,7 @@ async function renderDashboard() {
   </div>
   <div class="latest">
     <div class="latest-head"><h3>Latest orders</h3><button type="button" id="viewAllOrders">View all</button></div>
-    ${(d.latestOrders || []).map(o => `<div class="order-row">
+    ${(d.latestOrders || []).map(o => `<div class="order-row clickable" data-open-order="${esc(o.id)}" role="button" tabindex="0">
       <div class="grow"><b>#${esc(o.id)} · ${esc(o.name)}</b>
       <div class="muted">${esc(o.mobile)} · ${new Date(o.createdAt).toLocaleString('en-GB')}${o.couponCode ? ' · কুপন ' + esc(o.couponCode) : ''}</div></div>
       <div class="amt"><b>${taka(o.total)}</b>
@@ -166,6 +173,7 @@ async function renderDashboard() {
     </div>`).join('') || '<p class="muted" style="padding:0 26px 24px">এখনো কোনো অর্ডার নেই।</p>'}
   </div>`;
   $('#viewAllOrders').onclick = () => { tab = 'orders'; renderShell(); };
+  bindOpenOrder($('#panel'));
 }
 
 // ---------- products ----------
@@ -346,7 +354,13 @@ function compressImage(file) {
   });
 }
 
-// ---------- orders ----------
+// ---------- orders: list + review/detail modal (batch10) ----------
+function bindOpenOrder(scope) {
+  (scope || document).querySelectorAll('[data-open-order]').forEach(el => {
+    el.onclick = () => openOrderDetail(el.dataset.openOrder);
+    el.onkeydown = e => { if (e.key === 'Enter') openOrderDetail(el.dataset.openOrder); };
+  });
+}
 async function renderOrders() {
   const qs = new URLSearchParams();
   if (orderFilter) qs.set('status', orderFilter);
@@ -357,30 +371,255 @@ async function renderOrders() {
     <div class="search-row"><input id="orderSearch" placeholder="নাম, মোবাইল বা অর্ডার নম্বর দিয়ে খুঁজুন" value="${esc(orderQuery)}">
     <button type="button" class="btn btn-dark" id="orderSearchBtn">খুঁজুন</button></div>
     <div class="tabs">${filters.map(([k, l]) => `<button type="button" class="tab ${orderFilter === k ? 'active' : ''}" data-filter="${k}">${l}</button>`).join('')}</div>
-    ${orders.map(o => `<div class="row-item"><div class="grow">
-      <b>${esc(o.id)}</b> <span class="pill ${o.status === 'new' ? 'new' : ''}">${esc(STATUS[o.status] || o.status)}</span>
+    ${orders.map(o => `<div class="row-item clickable" data-open-order="${esc(o.id)}" role="button" tabindex="0"><div class="grow">
+      <b>#${esc(o.id)}</b> <span class="pill ${o.status === 'new' ? 'new' : o.status === 'hold' ? 'hold' : o.status === 'cancelled' ? 'off' : ''}">${esc(STATUS[o.status] || o.status)}</span>
       <div class="muted">${esc(o.name)} • ${esc(o.mobile)} • ডেলিভারি ${esc(o.deliveryDate)} ${esc(o.timeSlot || '')} • মোট <b>${taka(o.total)}</b></div>
-      <div class="order-detail">
-        ${o.items.map(i => `<div>• ${esc(i.name)} (${esc(i.sizeLabel)}${i.flavour ? ', ' + esc(i.flavour) : ''}) x${i.qty} = ${taka(i.lineTotal)}${i.cakeMessage ? '<br>&nbsp;&nbsp;কেকে লেখা: <b>' + esc(i.cakeMessage) + '</b>' : ''}</div>`).join('')}
-        <div>ঠিকানা: ${esc(o.address)}${o.area ? ', ' + esc(o.area) : ''}</div>
-        ${o.note ? `<div>নোট: ${esc(o.note)}</div>` : ''}
-        <div>কেক ${taka(o.subtotal)} + ডেলিভারি ${taka(o.deliveryCharge)} = <b>${taka(o.total)}</b> (COD)</div>
-        <div class="actions">
-          <select class="status" data-status="${esc(o.id)}">${Object.entries(STATUS).map(([k, l]) => `<option value="${k}" ${o.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
-          <a class="btn btn-outline btn-sm" href="tel:${esc(o.mobile)}">কল করুন</a>
-          <a class="btn btn-sm" target="_blank" rel="noopener" href="https://wa.me/880${esc(String(o.mobile).replace(/^0/, ''))}">WhatsApp</a>
-        </div>
-      </div></div></div>`).join('') || '<p class="muted">কোনো অর্ডার নেই।</p>'}`;
+      <div class="muted">${o.items.map(i => esc(i.name) + ' (' + esc(i.sizeLabel) + ') x' + i.qty).join(' • ')}</div>
+      </div><span class="order-open">Review →</span></div>`).join('') || '<p class="muted">কোনো অর্ডার নেই।</p>'}`;
   document.querySelectorAll('[data-filter]').forEach(b => b.onclick = () => { orderFilter = b.dataset.filter; renderOrders(); });
   $('#orderSearchBtn').onclick = () => { orderQuery = $('#orderSearch').value.trim(); renderOrders(); };
   $('#orderSearch').addEventListener('keydown', e => { if (e.key === 'Enter') $('#orderSearchBtn').click(); });
-  document.querySelectorAll('[data-status]').forEach(sel => sel.onchange = async () => {
+  bindOpenOrder($('#panel'));
+}
+
+let od = null; // {order, history, draft:[items], delivery, dirty, confirmView, products}
+const COPY_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
+async function copyText(text, btn) {
+  try { await navigator.clipboard.writeText(text); }
+  catch { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta);
+    ta.select(); document.execCommand('copy'); ta.remove(); }
+  if (btn) { const old = btn.innerHTML; btn.innerHTML = 'Copied'; setTimeout(() => btn.innerHTML = old, 1200); }
+  toast('Copy হয়েছে');
+}
+async function openOrderDetail(id) {
+  try {
+    const [data, prods] = await Promise.all([
+      api('/api/admin/orders/' + encodeURIComponent(id)),
+      products.length ? Promise.resolve(products) : api('/api/admin/products').catch(() => [])]);
+    if (prods && prods.length) products = prods;
+    od = { order: data.order, history: data.history, confirmView: false, dirty: false,
+      delivery: data.order.deliveryCharge || 0,
+      draft: (data.order.items || []).map(i => ({ ...i })) };
+    history.replaceState(null, '', '#order=' + encodeURIComponent(id));
+    renderOrderModal();
+  } catch (e) { toast(e.message); }
+}
+function closeOrderModal() {
+  const m = document.querySelector('#orderModal');
+  if (m) m.remove();
+  od = null;
+  if (/^#order=/.test(location.hash)) history.replaceState(null, '', location.pathname);
+  if (tab === 'orders') renderOrders();
+  if (tab === 'dashboard') renderDashboard();
+}
+function odStep(o) {
+  if (o.status === 'delivered') return 3;
+  if (['confirmed', 'making'].includes(o.status)) return 2;
+  return 1;
+}
+function odTotals() {
+  const subtotal = od.draft.reduce((s, i) => s + i.price * i.qty, 0);
+  const discount = Math.min(od.order.discount || 0, subtotal);
+  return { subtotal, discount, total: Math.max(0, subtotal - discount) + (Number(od.delivery) || 0),
+    count: od.draft.reduce((s, i) => s + i.qty, 0) };
+}
+function renderOrderModal() {
+  if (!od) return;
+  const o = od.order, h = od.history, t = odTotals();
+  const editable = ['new', 'hold'].includes(o.status) && !od.confirmView;
+  const step = od.confirmView ? 2 : odStep(o);
+  const steps = ['Review', 'Confirm', 'Complete'].map((l, i) => {
+    const n = i + 1, done = o.status === 'delivered' ? true : n < step, active = n === step && o.status !== 'delivered';
+    return `<span class="od-step ${active ? 'active' : ''} ${done ? 'done' : ''}"><i>${done ? '✓' : n}</i>${l}</span>${n < 3 ? '<span class="od-step-line"></span>' : ''}`;
+  }).join('');
+  const wa = 'https://wa.me/880' + String(o.mobile).replace(/^0/, '');
+  const addable = products.filter(p => p.available && (p.sizes || []).some(s => s.price > 0));
+  let m = document.querySelector('#orderModal');
+  if (!m) { m = document.createElement('div'); m.id = 'orderModal'; document.body.appendChild(m); }
+  m.innerHTML = `<div class="od-backdrop" data-od-close></div>
+  <div class="od-modal" role="dialog" aria-modal="true" aria-label="Review order">
+    <div class="od-head">
+      <div class="od-head-main">
+        <h3>Review order #${esc(o.id)}</h3>
+        <p>${esc(o.source || 'Website')} · ${esc(fmtDate(o.createdAt))}
+          <span class="pill ${o.status === 'new' ? 'new' : o.status === 'hold' ? 'hold' : o.status === 'cancelled' ? 'off' : ''}">${esc(STATUS_EN[o.status] || o.status)}</span>
+          ${h.risk ? '<span class="pill off">আগে বাতিল অর্ডার আছে</span>' : ''}</p>
+        <div class="od-steps">${steps}</div>
+      </div>
+      <button type="button" class="od-x" data-od-close aria-label="বন্ধ করুন">×</button>
+    </div>
+    <div class="od-body">
+      <div class="od-main">
+        <section class="od-card">
+          <h4>Customer details</h4>
+          <div class="od-cust">
+            <span class="od-avatar">${esc(String(o.name || '?').trim().charAt(0))}</span>
+            <div class="grow"><b>${esc(o.name)}</b>
+              <div class="od-line"><span>${esc(o.mobile)}</span>
+                <button type="button" class="od-copy" data-copy="${esc(o.mobile)}" aria-label="মোবাইল copy">${COPY_ICON}</button>
+                <a class="od-mini" href="tel:${esc(o.mobile)}">Call</a>
+                <a class="od-mini" target="_blank" rel="noopener" href="${wa}">WhatsApp</a></div>
+            </div>
+          </div>
+          <div class="od-line od-addr"><span>${esc(o.address)}${o.area ? ', ' + esc(o.area) : ''}</span>
+            <button type="button" class="od-copy" data-copy="${esc(o.address + (o.area ? ', ' + o.area : ''))}" aria-label="ঠিকানা copy">${COPY_ICON}</button></div>
+          <div class="od-grid">
+            <div><span>Delivery</span><b>${esc(o.deliveryDate)}${o.timeSlot ? ' · ' + esc(o.timeSlot) : ''}</b></div>
+            <div><span>Payment</span><b>${esc(o.payment || 'COD')}${o.trxId ? ' · TrxID ' + esc(o.trxId) : ''}</b></div>
+            ${o.note ? `<div class="od-wide"><span>Note</span><b>${esc(o.note)}</b></div>` : ''}
+          </div>
+        </section>
+        <section class="od-card">
+          <div class="od-card-head"><h4>Order items</h4>
+          ${editable ? `<span class="od-add-wrap"><select id="odAddProduct">
+              <option value="">+ Add product</option>
+              ${addable.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}
+            </select><select id="odAddSize" disabled></select>
+            <button type="button" class="btn btn-orange btn-sm" id="odAddBtn" disabled>Add</button></span>` : ''}</div>
+          <div class="od-items-head"><span>Product</span><span>Qty</span><span>Unit price</span><span>Line total</span><span></span></div>
+          ${od.draft.map((i, idx) => `<div class="od-item">
+            <div class="od-prod"><img src="${esc(i.thumb || '/seed/birthday.svg')}" alt="">
+              <div><b>${esc(i.name)}</b><small>${esc(i.sizeLabel)}${i.flavour ? ' · ' + esc(i.flavour) : ''}</small>
+              ${i.cakeMessage ? `<small>কেকে লেখা: <b>${esc(i.cakeMessage)}</b></small>` : ''}</div></div>
+            <div class="od-qty">${editable
+              ? `<button type="button" data-od-dec="${idx}" aria-label="কমান">−</button><b>${i.qty}</b><button type="button" data-od-inc="${idx}" aria-label="বাড়ান">+</button>`
+              : `<b>${i.qty}</b>`}</div>
+            <div class="od-price">${taka(i.price)}</div>
+            <div class="od-price"><b>${taka(i.price * i.qty)}</b></div>
+            <div>${editable && od.draft.length > 1 ? `<button type="button" class="od-remove" data-od-remove="${idx}" aria-label="বাদ দিন">×</button>` : ''}</div>
+          </div>`).join('')}
+          ${editable ? `<div class="od-delivery"><label>Delivery charge (৳)
+            <input type="number" id="odDelivery" min="0" max="10000" value="${Number(od.delivery) || 0}"></label>
+            <button type="button" class="btn btn-dark btn-sm" id="odSaveItems" ${od.dirty ? '' : 'disabled'}>Save changes</button></div>` : ''}
+        </section>
+        <section class="od-card">
+          <div class="od-card-head"><h4>Previous order history</h4>
+            <span class="od-hist-counts">Total <b>${h.total}</b> · Delivered <b class="ok-t">${h.delivered}</b> · Cancelled <b class="bad-t">${h.cancelled}</b></span></div>
+          <p class="muted">Matched by ${esc(o.mobile)}</p>
+          ${h.orders.length ? h.orders.map(p => `<button type="button" class="od-hist-row" data-open-order="${esc(p.id)}">
+              <span><b>#${esc(p.id)}</b><small>${esc(fmtDate(p.createdAt))} · ${p.items} item</small></span>
+              <span class="pill ${p.status === 'cancelled' ? 'off' : p.status === 'new' ? 'new' : p.status === 'hold' ? 'hold' : ''}">${esc(STATUS[p.status] || p.status)}</span>
+              <b>${taka(p.total)}</b></button>`).join('')
+            : '<div class="od-empty">No previous orders found for this phone number.</div>'}
+        </section>
+      </div>
+      <aside class="od-side">
+        <section class="od-card od-summary">
+          <h4>Order summary</h4>
+          <div><span>Order ID</span><b>#${esc(o.id)}</b></div>
+          <div><span>Source</span><b>${esc(o.source || 'Website')}</b></div>
+          <div><span>Date</span><b>${esc(fmtDate(o.createdAt))}</b></div>
+          <div><span>Status</span><span class="pill ${o.status === 'new' ? 'new' : o.status === 'hold' ? 'hold' : o.status === 'cancelled' ? 'off' : ''}">${esc(STATUS_EN[o.status] || o.status)}</span></div>
+          <div><span>Items</span><b>${t.count}</b></div>
+          <div class="od-sum-line"><span>Items subtotal</span><b>${taka(t.subtotal)}</b></div>
+          ${t.discount ? `<div><span>Coupon ${esc(o.couponCode || '')}</span><b>−${taka(t.discount)}</b></div>` : ''}
+          <div><span>Delivery charge</span><b>${taka(od.delivery)}</b></div>
+          <div class="od-total"><span>Total amount</span><b>${taka(t.total)}</b></div>
+          <p class="muted">Payment: ${esc(o.payment || 'COD')}${o.payment === 'COD' ? ' — ডেলিভারির সময় টাকা নিন' : ''}</p>
+          ${o.updatedAt ? `<p class="muted">Last updated: ${esc(fmtDate(o.updatedAt))}${o.updatedBy ? ' · ' + esc(o.updatedBy) : ''}</p>` : ''}
+        </section>
+      </aside>
+    </div>
+    <div class="od-foot">
+      <p class="muted">${o.status === 'cancelled' ? 'এই অর্ডার বাতিল করা হয়েছে।'
+        : o.status === 'delivered' ? 'অর্ডার সম্পন্ন — ডেলিভারি হয়ে গেছে।'
+        : 'কাস্টমারকে কল করে অর্ডারটা ঠিক আছে কিনা নিশ্চিত করে তারপর Confirm করুন।'}</p>
+      <div class="od-foot-btns">${odFootButtons(o)}</div>
+    </div>
+  </div>`;
+  bindOrderModal();
+}
+function odFootButtons(o) {
+  if (o.status === 'delivered' || o.status === 'cancelled')
+    return '<button type="button" class="btn btn-outline" data-od-close>Close</button>';
+  if (od.confirmView)
+    return `<button type="button" class="btn btn-outline" id="odBackReview">← Review</button>
+      <button type="button" class="btn btn-orange" data-od-status="confirmed">Confirm order</button>`;
+  if (o.status === 'new')
+    return `<button type="button" class="btn btn-reject" data-od-status="cancelled">Reject order</button>
+      <button type="button" class="btn btn-hold" data-od-status="hold">Hold for review</button>
+      <button type="button" class="btn btn-orange" id="odToConfirm">Continue to confirm →</button>`;
+  if (o.status === 'hold')
+    return `<button type="button" class="btn btn-reject" data-od-status="cancelled">Reject order</button>
+      <button type="button" class="btn btn-hold" data-od-status="new">Back to review</button>
+      <button type="button" class="btn btn-orange" id="odToConfirm">Continue to confirm →</button>`;
+  if (o.status === 'confirmed')
+    return `<button type="button" class="btn btn-reject" data-od-status="cancelled">Reject order</button>
+      <button type="button" class="btn btn-hold" data-od-status="making">Making শুরু করুন</button>
+      <button type="button" class="btn btn-orange" data-od-status="delivered">Complete — Delivered</button>`;
+  return `<button type="button" class="btn btn-reject" data-od-status="cancelled">Reject order</button>
+    <button type="button" class="btn btn-orange" data-od-status="delivered">Complete — Delivered</button>`;
+}
+function bindOrderModal() {
+  const m = document.querySelector('#orderModal');
+  m.querySelectorAll('[data-od-close]').forEach(el => el.onclick = closeOrderModal);
+  m.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => copyText(b.dataset.copy, b));
+  bindOpenOrder(m);
+  m.querySelectorAll('[data-od-inc]').forEach(b => b.onclick = () => {
+    const i = od.draft[+b.dataset.odInc]; i.qty = Math.min(20, i.qty + 1); od.dirty = true; renderOrderModal(); });
+  m.querySelectorAll('[data-od-dec]').forEach(b => b.onclick = () => {
+    const i = od.draft[+b.dataset.odDec]; i.qty = Math.max(1, i.qty - 1); od.dirty = true; renderOrderModal(); });
+  m.querySelectorAll('[data-od-remove]').forEach(b => b.onclick = () => {
+    od.draft.splice(+b.dataset.odRemove, 1); od.dirty = true; renderOrderModal(); });
+  const del = m.querySelector('#odDelivery');
+  if (del) del.oninput = () => { od.delivery = Math.max(0, Math.round(Number(del.value) || 0)); od.dirty = true;
+    const save = m.querySelector('#odSaveItems'); if (save) save.disabled = false; };
+  const save = m.querySelector('#odSaveItems');
+  if (save) save.onclick = async () => {
     try {
-      await api('/api/admin/orders/' + encodeURIComponent(sel.dataset.status), { method: 'PUT', body: JSON.stringify({ status: sel.value }) });
-      toast('অর্ডারের অবস্থা বদলেছে'); renderOrders();
+      const data = await api('/api/admin/orders/' + encodeURIComponent(od.order.id) + '/items',
+        { method: 'PUT', body: JSON.stringify({ deliveryCharge: od.delivery,
+          items: od.draft.map(i => ({ productId: i.productId, sizeLabel: i.sizeLabel, qty: i.qty,
+            flavour: i.flavour || '', cakeMessage: i.cakeMessage || '' })) }) });
+      od.order = data.order; od.history = data.history; od.dirty = false;
+      od.delivery = data.order.deliveryCharge || 0;
+      od.draft = data.order.items.map(i => ({ ...i }));
+      toast('অর্ডার আপডেট হয়েছে — মোট ' + taka(data.order.total));
+      renderOrderModal();
+    } catch (e) { toast(e.message); }
+  };
+  const addSel = m.querySelector('#odAddProduct'), sizeSel = m.querySelector('#odAddSize'), addBtn = m.querySelector('#odAddBtn');
+  if (addSel) addSel.onchange = () => {
+    const p = products.find(x => x.id === addSel.value);
+    sizeSel.innerHTML = p ? p.sizes.filter(s => s.price > 0)
+      .map(s => `<option value="${esc(s.label)}">${esc(s.label)} — ${taka(s.price)}</option>`).join('') : '';
+    sizeSel.disabled = !p; addBtn.disabled = !p;
+  };
+  if (addBtn) addBtn.onclick = () => {
+    const p = products.find(x => x.id === addSel.value);
+    const size = p && p.sizes.find(s => s.label === sizeSel.value);
+    if (!p || !size) return;
+    const img = (p.media || []).find(x => x.type === 'image');
+    od.draft.push({ productId: p.id, name: p.name, sizeLabel: size.label, price: size.price,
+      qty: 1, lineTotal: size.price, flavour: '', cakeMessage: '', thumb: img ? img.src : '/seed/birthday.svg' });
+    od.dirty = true; renderOrderModal();
+  };
+  const toConfirm = m.querySelector('#odToConfirm');
+  if (toConfirm) toConfirm.onclick = async () => {
+    if (od.dirty) { toast('আগে Save changes চাপুন'); return; }
+    od.confirmView = true; renderOrderModal();
+  };
+  const back = m.querySelector('#odBackReview');
+  if (back) back.onclick = () => { od.confirmView = false; renderOrderModal(); };
+  m.querySelectorAll('[data-od-status]').forEach(b => b.onclick = async () => {
+    const status = b.dataset.odStatus;
+    if (status === 'cancelled' && !confirm('অর্ডারটা বাতিল (Reject) করবেন?')) return;
+    try {
+      const order = await api('/api/admin/orders/' + encodeURIComponent(od.order.id),
+        { method: 'PUT', body: JSON.stringify({ status }) });
+      od.order = { ...od.order, ...order, items: od.order.items };
+      od.confirmView = false;
+      toast(status === 'confirmed' ? 'অর্ডার Confirm হয়েছে'
+        : status === 'delivered' ? 'অর্ডার Complete — ডেলিভারি হয়েছে'
+        : status === 'hold' ? 'Hold for review-তে রাখা হয়েছে'
+        : status === 'cancelled' ? 'অর্ডার Reject হয়েছে' : 'অর্ডারের অবস্থা বদলেছে');
+      renderOrderModal();
     } catch (e) { toast(e.message); }
   });
 }
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && document.querySelector('#orderModal')) closeOrderModal();
+});
 
 // ---------- shared helpers ----------
 async function saveSettings(payload, msgEl) {
@@ -958,17 +1197,22 @@ async function renderAccount() {
 boot();
 
 
-// ---------- recorded-video course ----------
-let courseData = null, enrollments = [], enrollQuery = '', lessonDraft = [];
+
+// ---------- course: recorded videos (link + direct upload) + offline home class ----------
+let courseData = null, enrollments = [], enrollQuery = '', enrollMode = '', lessonDraft = [], courseMeta = {};
+const OFFLINE_DAYS = ['শনিবার', 'রবিবার', 'সোমবার', 'মঙ্গলবার', 'বুধবার', 'বৃহস্পতিবার', 'শুক্রবার'];
+const fmtSize = b => !b ? '' : b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
 async function renderCourse() {
   const data = await api('/api/admin/course');
-  courseData = data.course; enrollments = data.enrollments || [];
+  courseData = data.course; enrollments = data.enrollments || []; courseMeta = data;
   lessonDraft = JSON.parse(JSON.stringify(courseData.lessons || []));
-  const c = courseData;
+  lessonDraft.forEach(l => { if (!Array.isArray(l.videos)) l.videos = l.videoUrl ? [{ title: l.title, kind: 'link', url: l.videoUrl }] : []; });
+  const c = courseData, o = c.offline || {};
   const pending = enrollments.filter(e => e.status === 'pending').length;
-  $('#panel').innerHTML = `<h2>Course — রেকর্ডেড ভিডিও কোর্স</h2>
-  <p class="muted">স্টুডেন্টরা <b>/course</b> পেজ থেকে bKash-এ টাকা পাঠিয়ে TrxID দিয়ে ভর্তি হবে।
-  আপনি নিচে পেমেন্ট চেক করে <b>Approve</b> করলেই তাদের login-এ সব ভিডিও চালু হবে।
+  const seats = data.offlineSeats || { taken: 0, limit: 0 };
+  $('#panel').innerHTML = `<h2>Course — ভিডিও কোর্স + বাসায় ক্লাস</h2>
+  <p class="muted">স্টুডেন্টরা <b>/course</b> পেজ থেকে bKash-এ টাকা পাঠিয়ে TrxID দিয়ে ভর্তি হবে — রেকর্ডেড ভিডিও অথবা বাসায় এসে শেখা, যেটা চালু রাখবেন।
+  আপনি নিচে পেমেন্ট চেক করে <b>Approve</b> করলেই তাদের login-এ ভিডিও / ক্লাসের ঠিকানা চালু হবে।
   ${pending ? `<b style="color:#d95d0e">${pending}টি ভর্তি approve-এর অপেক্ষায় আছে।</b>` : ''}</p>
   <form id="courseForm" class="card">
     <h3>কোর্সের তথ্য</h3>
@@ -978,28 +1222,72 @@ async function renderCourse() {
     ${imgField('courseImage', c.image || '', 'কোর্সের ছবি (আপলোড বা লিংক)')}
     <div class="field"><label>Preview ভিডিও লিংক (সবার জন্য ফ্রি, চাইলে খালি রাখুন)</label>
       <input name="previewVideoUrl" value="${esc(c.previewVideoUrl || '')}" placeholder="YouTube / TikTok / Facebook / mp4 লিংক"></div>
+    <label class="check"><input type="checkbox" name="active" ${c.active !== false ? 'checked' : ''}> কোর্সে ভর্তি চালু আছে</label>
+    <div class="field"><label>যা শিখবে (প্রতি লাইনে একটা)</label>
+      <textarea name="learn" rows="4">${esc((c.learn || []).join('\n'))}</textarea></div>
+
+    <h3>রেকর্ডেড ভিডিও কোর্স</h3>
+    <label class="check"><input type="checkbox" name="recordedEnabled" ${c.recordedEnabled !== false ? 'checked' : ''}> রেকর্ডেড ভিডিওতে ভর্তি চালু</label>
     <div style="display:flex;gap:14px;flex-wrap:wrap">
-      <div class="field" style="flex:1;min-width:150px"><label>দাম (টাকা)</label>
+      <div class="field" style="flex:1;min-width:150px"><label>ভিডিও কোর্সের দাম (টাকা)</label>
         <input name="price" type="number" min="1" value="${esc(c.price)}" required></div>
       <div class="field" style="flex:1;min-width:150px"><label>আগের দাম (অফার দেখাতে চাইলে)</label>
         <input name="comparePrice" type="number" min="0" value="${esc(c.comparePrice || '')}" placeholder="খালি রাখলে অফার দেখাবে না"></div>
     </div>
-    <p class="muted">পেমেন্ট নেওয়া হবে bKash নম্বরে: <b>${esc(data.bkashNumber)}</b>
-    (বদলাতে Store, Payment সেকশনে bKash নম্বর বসান)</p>
-    <label class="check"><input type="checkbox" name="active" ${c.active !== false ? 'checked' : ''}> কোর্সে ভর্তি চালু আছে</label>
-    <div class="field"><label>যা শিখবে (প্রতি লাইনে একটা)</label>
-      <textarea name="learn" rows="4">${esc((c.learn || []).join('\n'))}</textarea></div>
-    <h3>লেসন ভিডিও</h3>
-    <p class="muted">প্রতিটা লেসনে ভিডিও লিংক দিন (YouTube unlisted / TikTok / Facebook / mp4)।
-    <b>ফ্রি প্রিভিউ</b> দিলে ভর্তি ছাড়াই সবাই দেখতে পারবে, বাকিগুলো শুধু approve করা স্টুডেন্টরা দেখবে।</p>
+    <p class="muted">প্রতিটা লেসনে <b>একাধিক ভিডিও</b> যোগ করা যাবে — লিংক দিয়ে (YouTube unlisted / TikTok / Facebook / mp4)
+    অথবা <b>computer থেকে সরাসরি upload</b> করে (MP4/WebM/MOV — MP4 সব ফোনে সবচেয়ে ভালো চলে, সর্বোচ্চ ${esc(data.maxVideoUploadMb || 80)}MB)।
+    বড় বা লম্বা ভিডিওর জন্য YouTube Unlisted লিংক দ্রুত ও ভালো; ছোট ভিডিও সরাসরি upload করুন।
+    <b>ফ্রি প্রিভিউ</b> লেসন ভর্তি ছাড়াই সবাই দেখতে পারবে, বাকিগুলো শুধু approve করা স্টুডেন্টরা।</p>
     <div id="lessonRows"></div>
     <button type="button" class="btn btn-outline btn-sm" id="addLesson">+ আরেকটা লেসন</button>
+
+    <h3 style="margin-top:28px">বাসায় এসে শেখা (Offline ক্লাস)</h3>
+    <p class="muted">স্টুডেন্টরা বাসায় এসে সপ্তাহে একদিন শিখবে। চালু করতে ক্লাসের দিন, সময়, আসন সংখ্যা আর বাসার ঠিকানা বসিয়ে টিক দিন।
+    <b>বাসার সঠিক ঠিকানা ওয়েবসাইটে সবাই দেখবে না</b> — শুধু approve করা offline স্টুডেন্টরা login করে দেখবে। সবাই শুধু এলাকা (যেমন সাভার) দেখবে।
+    ${o.enabled ? `<br>আসন: <b>${seats.taken}/${seats.limit || '—'}</b> ভর্তি হয়েছে (pending + approved)।` : ''}</p>
+    <label class="check"><input type="checkbox" name="offlineEnabled" ${o.enabled ? 'checked' : ''}> বাসায় ক্লাসে ভর্তি চালু</label>
+    <div style="display:flex;gap:14px;flex-wrap:wrap">
+      <div class="field" style="flex:1;min-width:150px"><label>ক্লাসের দিন (সপ্তাহে একদিন)</label>
+        <select name="offlineDay"><option value="">দিন বেছে নিন</option>
+        ${OFFLINE_DAYS.map(d => `<option value="${d}" ${o.day === d ? 'selected' : ''}>প্রতি ${d}</option>`).join('')}</select></div>
+      <div class="field" style="flex:1;min-width:150px"><label>ক্লাসের সময়</label>
+        <input name="offlineTime" value="${esc(o.time || '')}" placeholder="যেমন: বিকাল ৪টা – ৬টা"></div>
+      <div class="field" style="flex:1;min-width:130px"><label>কতক্ষণ ক্লাস</label>
+        <input name="offlineDuration" value="${esc(o.duration || '')}" placeholder="যেমন: ২ ঘণ্টা"></div>
+    </div>
+    <div style="display:flex;gap:14px;flex-wrap:wrap">
+      <div class="field" style="flex:1;min-width:130px"><label>মোট ক্লাস (সপ্তাহ)</label>
+        <input name="offlineTotalClasses" type="number" min="0" value="${esc(o.totalClasses || '')}" placeholder="যেমন: 4"></div>
+      <div class="field" style="flex:1;min-width:130px"><label>আসন সংখ্যা (seat limit)</label>
+        <input name="offlineSeatLimit" type="number" min="0" value="${esc(o.seatLimit || '')}" placeholder="যেমন: 10"></div>
+      <div class="field" style="flex:1;min-width:150px"><label>শুরুর তারিখ (চাইলে)</label>
+        <input name="offlineStartDate" type="date" value="${esc(o.startDate || '')}"></div>
+      <div class="field" style="flex:1;min-width:130px"><label>বাসায় ক্লাসের দাম (টাকা)</label>
+        <input name="offlinePrice" type="number" min="1" value="${esc(o.price || c.price)}"></div>
+    </div>
+    <div class="field"><label>এলাকা (সবাই দেখবে)</label>
+      <input name="offlineArea" value="${esc(o.area || 'সাভার')}" placeholder="যেমন: সাভার"></div>
+    <div class="field"><label>বাসার সঠিক ঠিকানা (শুধু approve করা স্টুডেন্টরা দেখবে)</label>
+      <textarea name="offlineAddress" rows="2" placeholder="বাসা/হোল্ডিং, রোড, এলাকা, সাভার">${esc(o.address || '')}</textarea></div>
+    <div class="field"><label>স্টুডেন্টদের জন্য নির্দেশনা (শুধু approve করা স্টুডেন্টরা দেখবে, প্রতি লাইনে একটা)</label>
+      <textarea name="offlineInstructions" rows="3" placeholder="যেমন: ক্লাসের ১০ মিনিট আগে আসুন&#10;খাতা-কলম নিয়ে আসুন">${esc(o.instructions || '')}</textarea></div>
+    <div class="field"><label>বাসায় ক্লাসের বিবরণ (সবাই দেখবে, প্রতি লাইনে একটা)</label>
+      <textarea name="offlineDescription" rows="3" placeholder="যেমন: নিজের হাতে কেক বানিয়ে শিখবেন">${esc(o.description || '')}</textarea></div>
+    <label class="check"><input type="checkbox" name="offlineIncludeVideos" ${o.includeVideos ? 'checked' : ''}> বাসায় ক্লাসের স্টুডেন্টরাও রেকর্ডেড ভিডিও দেখতে পারবে</label>
+
+    <p class="muted">পেমেন্ট নেওয়া হবে bKash নম্বরে: <b>${esc(data.bkashNumber)}</b>
+    (বদলাতে Store, Payment সেকশনে bKash নম্বর বসান)</p>
     <div id="courseMsg" style="margin-top:14px"></div>
     <button class="btn btn-orange btn-block" type="submit" style="margin-top:10px">কোর্স সেভ করুন</button>
   </form>
   <div class="card" style="margin-top:20px">
     <h3>স্টুডেন্ট ভর্তি (Enrollments)</h3>
     <div class="search-row"><input id="enrollSearch" placeholder="নাম, মোবাইল বা TrxID দিয়ে খুঁজুন" value="${esc(enrollQuery)}">
+    <select id="enrollModeFilter" aria-label="কোর্সের ধরন">
+      <option value="" ${enrollMode === '' ? 'selected' : ''}>সব ধরন</option>
+      <option value="recorded" ${enrollMode === 'recorded' ? 'selected' : ''}>রেকর্ডেড ভিডিও</option>
+      <option value="offline" ${enrollMode === 'offline' ? 'selected' : ''}>বাসায় ক্লাস</option>
+    </select>
     <button type="button" class="btn btn-dark" id="enrollSearchBtn">খুঁজুন</button></div>
     <div id="enrollList"></div>
   </div>`;
@@ -1008,14 +1296,20 @@ async function renderCourse() {
   renderEnrollments();
   $('#addLesson').onclick = () => {
     syncLessonDraft();
-    lessonDraft.push({ id: '', title: '', description: '', videoUrl: '', freePreview: false });
+    lessonDraft.push({ id: '', title: '', description: '', videos: [], freePreview: false });
     renderLessonRows();
   };
-  $('#enrollSearchBtn').onclick = async () => {
+  const loadEnrollments = async () => {
     enrollQuery = $('#enrollSearch').value.trim();
-    enrollments = await api('/api/admin/enrollments' + (enrollQuery ? '?q=' + encodeURIComponent(enrollQuery) : ''));
+    enrollMode = $('#enrollModeFilter').value;
+    const qs = new URLSearchParams();
+    if (enrollQuery) qs.set('q', enrollQuery);
+    if (enrollMode) qs.set('mode', enrollMode);
+    enrollments = await api('/api/admin/enrollments' + (qs.toString() ? '?' + qs : ''));
     renderEnrollments();
   };
+  $('#enrollSearchBtn').onclick = loadEnrollments;
+  $('#enrollModeFilter').onchange = loadEnrollments;
   $('#courseForm').onsubmit = async e => {
     e.preventDefault();
     syncLessonDraft();
@@ -1026,9 +1320,17 @@ async function renderCourse() {
         image: document.getElementById('courseImage').value,
         previewVideoUrl: fd.get('previewVideoUrl'),
         price: Number(fd.get('price')), comparePrice: fd.get('comparePrice') === '' ? null : Number(fd.get('comparePrice')),
-        active: !!fd.get('active'),
+        active: !!fd.get('active'), recordedEnabled: !!fd.get('recordedEnabled'),
         learn: String(fd.get('learn') || '').split('\n').map(x => x.trim()).filter(Boolean),
-        lessons: lessonDraft
+        lessons: lessonDraft,
+        offline: {
+          enabled: !!fd.get('offlineEnabled'), day: fd.get('offlineDay'), time: fd.get('offlineTime'),
+          duration: fd.get('offlineDuration'), totalClasses: Number(fd.get('offlineTotalClasses') || 0),
+          seatLimit: Number(fd.get('offlineSeatLimit') || 0), startDate: fd.get('offlineStartDate'),
+          area: fd.get('offlineArea'), address: fd.get('offlineAddress'),
+          instructions: fd.get('offlineInstructions'), description: fd.get('offlineDescription'),
+          price: Number(fd.get('offlinePrice') || 0), includeVideos: !!fd.get('offlineIncludeVideos')
+        }
       }) });
       courseData = out.course;
       toast('কোর্স সেভ হয়েছে, /course পেজে এখনই দেখাবে');
@@ -1042,8 +1344,15 @@ function syncLessonDraft() {
     if (!lessonDraft[i]) return;
     lessonDraft[i].title = row.querySelector('[data-lf="title"]').value;
     lessonDraft[i].description = row.querySelector('[data-lf="description"]').value;
-    lessonDraft[i].videoUrl = row.querySelector('[data-lf="videoUrl"]').value;
     lessonDraft[i].freePreview = row.querySelector('[data-lf="freePreview"]').checked;
+    row.querySelectorAll('[data-video]').forEach(vrow => {
+      const j = +vrow.dataset.video, v = lessonDraft[i].videos[j];
+      if (!v) return;
+      v.title = vrow.querySelector('[data-vf="title"]').value;
+      v.kind = vrow.querySelector('[data-vf="kind"]').value;
+      const urlInp = vrow.querySelector('[data-vf="url"]');
+      if (urlInp) v.url = urlInp.value;
+    });
   });
 }
 function renderLessonRows() {
@@ -1053,14 +1362,38 @@ function renderLessonRows() {
       <input data-lf="title" value="${esc(l.title)}" placeholder="যেমন: স্পঞ্জ কেক বানানো"></div>
     <div class="field"><label>ছোট বিবরণ (চাইলে)</label>
       <input data-lf="description" value="${esc(l.description || '')}"></div>
-    <div class="field"><label>ভিডিও লিংক</label>
-      <input data-lf="videoUrl" value="${esc(l.videoUrl || '')}" placeholder="https://youtube.com/watch?v=…"></div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+    <div data-video-rows>
+    ${(l.videos || []).map((v, j) => `<div class="video-row" data-video="${j}">
+      <div class="field"><label>ভিডিও ${j + 1} — নাম</label>
+        <input data-vf="title" value="${esc(v.title || '')}" placeholder="যেমন: স্পঞ্জ বানানো — পার্ট ১"></div>
+      <div class="field"><label>ভিডিও কিভাবে দেবেন?</label>
+        <select data-vf="kind">
+          <option value="link" ${v.kind !== 'upload' ? 'selected' : ''}>ভিডিও লিংক (YouTube / TikTok / Facebook / mp4)</option>
+          <option value="upload" ${v.kind === 'upload' ? 'selected' : ''}>Computer থেকে সরাসরি upload</option>
+        </select></div>
+      ${v.kind === 'upload' ? `
+        ${v.mediaId ? `<p class="muted">Upload করা আছে: <b>${esc(v.filename || 'ভিডিও')}</b> ${v.size ? '(' + fmtSize(v.size) + ')' : ''}
+          — <a href="/course/media/${esc(v.mediaId)}" target="_blank" rel="noopener">দেখুন</a></p>` : ''}
+        <div class="field"><label>${v.mediaId ? 'নতুন ভিডিও upload করে বদলান' : 'ভিডিও ফাইল বেছে নিন (MP4/WebM/MOV, সর্বোচ্চ ' + esc(courseMeta.maxVideoUploadMb || 80) + 'MB)'}</label>
+          <input type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov" data-video-file></div>
+        <div class="upload-progress"><i></i></div>
+        <p class="muted" data-upload-status></p>`
+      : `<div class="field"><label>ভিডিও লিংক</label>
+          <input data-vf="url" value="${esc(v.url || '')}" placeholder="https://youtube.com/watch?v=…"></div>`}
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button type="button" class="btn btn-outline btn-sm" data-video-move="-1" data-li="${i}" data-vi="${j}" ${j === 0 ? 'disabled' : ''}>ভিডিও উপরে</button>
+        <button type="button" class="btn btn-outline btn-sm" data-video-move="1" data-li="${i}" data-vi="${j}" ${j === l.videos.length - 1 ? 'disabled' : ''}>ভিডিও নিচে</button>
+        <button type="button" class="btn btn-outline btn-sm" data-video-del data-li="${i}" data-vi="${j}">ভিডিও বাদ দিন</button>
+      </div>
+    </div>`).join('')}
+    </div>
+    <button type="button" class="btn btn-outline btn-sm" data-video-add="${i}">+ এই লেসনে আরেকটা ভিডিও</button>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px">
       <label class="check"><input type="checkbox" data-lf="freePreview" ${l.freePreview ? 'checked' : ''}> ফ্রি প্রিভিউ (সবাই দেখতে পারবে)</label>
       <span style="margin-left:auto;display:flex;gap:6px">
-        <button type="button" class="btn btn-outline btn-sm" data-lesson-move="-1" data-idx="${i}" ${i === 0 ? 'disabled' : ''}>উপরে</button>
-        <button type="button" class="btn btn-outline btn-sm" data-lesson-move="1" data-idx="${i}" ${i === lessonDraft.length - 1 ? 'disabled' : ''}>নিচে</button>
-        <button type="button" class="btn btn-outline btn-sm" data-lesson-del="${i}">বাদ দিন</button>
+        <button type="button" class="btn btn-outline btn-sm" data-lesson-move="-1" data-idx="${i}" ${i === 0 ? 'disabled' : ''}>লেসন উপরে</button>
+        <button type="button" class="btn btn-outline btn-sm" data-lesson-move="1" data-idx="${i}" ${i === lessonDraft.length - 1 ? 'disabled' : ''}>লেসন নিচে</button>
+        <button type="button" class="btn btn-outline btn-sm" data-lesson-del="${i}">লেসন বাদ দিন</button>
       </span>
     </div>
   </div>`).join('') || '<p class="muted">এখনো লেসন নেই — "+ আরেকটা লেসন" চাপুন।</p>';
@@ -1073,12 +1406,94 @@ function renderLessonRows() {
     [lessonDraft[i], lessonDraft[j]] = [lessonDraft[j], lessonDraft[i]];
     renderLessonRows();
   });
+  wrap.querySelectorAll('[data-video-add]').forEach(b => b.onclick = () => {
+    syncLessonDraft();
+    lessonDraft[+b.dataset.videoAdd].videos.push({ id: '', title: '', kind: 'link', url: '' });
+    renderLessonRows();
+  });
+  wrap.querySelectorAll('[data-video-del]').forEach(b => b.onclick = () => {
+    syncLessonDraft();
+    lessonDraft[+b.dataset.li].videos.splice(+b.dataset.vi, 1);
+    renderLessonRows();
+    toast('ভিডিও বাদ দেওয়া হয়েছে — কোর্স সেভ করলে ফাইলটাও মুছে যাবে');
+  });
+  wrap.querySelectorAll('[data-video-move]').forEach(b => b.onclick = () => {
+    syncLessonDraft();
+    const vids = lessonDraft[+b.dataset.li].videos;
+    const j = +b.dataset.vi, k = j + (+b.dataset.videoMove);
+    [vids[j], vids[k]] = [vids[k], vids[j]];
+    renderLessonRows();
+  });
+  wrap.querySelectorAll('[data-vf="kind"]').forEach(sel => sel.onchange = () => {
+    syncLessonDraft(); renderLessonRows();
+  });
+  wrap.querySelectorAll('[data-video-file]').forEach(inp => inp.onchange = () => {
+    const file = inp.files && inp.files[0];
+    if (!file) return;
+    const lessonRow = inp.closest('[data-lesson]'), videoRow = inp.closest('[data-video]');
+    const li = +lessonRow.dataset.lesson, vi = +videoRow.dataset.video;
+    syncLessonDraft();
+    uploadCourseVideo(file, videoRow, (media) => {
+      const v = lessonDraft[li].videos[vi];
+      v.kind = 'upload'; v.mediaId = media.id; v.filename = media.filename;
+      v.contentType = media.contentType; v.size = media.size; v.url = '';
+      if (!v.title) v.title = file.name.replace(/\.[^.]+$/, '');
+      renderLessonRows();
+      toast('ভিডিও upload হয়েছে — এখন "কোর্স সেভ করুন" চাপুন');
+    });
+  });
+}
+function uploadCourseVideo(file, videoRow, done) {
+  const maxMb = courseMeta.maxVideoUploadMb || 80;
+  const status = videoRow.querySelector('[data-upload-status]');
+  const bar = videoRow.querySelector('.upload-progress');
+  const fill = bar ? bar.querySelector('i') : null;
+  if (!/\.(mp4|webm|mov)$/i.test(file.name)) {
+    if (status) status.innerHTML = '<span style="color:#8c1d1d">শুধু MP4, WebM বা MOV ভিডিও upload করা যাবে।</span>';
+    return;
+  }
+  if (file.size > maxMb * 1024 * 1024) {
+    if (status) status.innerHTML = '<span style="color:#8c1d1d">ভিডিও অনেক বড় (' + fmtSize(file.size) + ') — সর্বোচ্চ ' + maxMb + 'MB। বড় ভিডিও YouTube-এ Unlisted করে লিংক দিন।</span>';
+    return;
+  }
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', '/api/admin/course/media?filename=' + encodeURIComponent(file.name));
+  xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+  if (bar) bar.classList.add('on');
+  if (status) status.textContent = 'Upload হচ্ছে… পেজ বন্ধ করবেন না।';
+  xhr.upload.onprogress = e => {
+    if (!e.lengthComputable) return;
+    const pct = Math.round(e.loaded / e.total * 100);
+    if (fill) fill.style.width = pct + '%';
+    if (status) status.textContent = 'Upload হচ্ছে… ' + pct + '% (' + fmtSize(e.loaded) + ' / ' + fmtSize(e.total) + ')';
+  };
+  xhr.onload = () => {
+    let data = {};
+    try { data = JSON.parse(xhr.responseText); } catch {}
+    if (xhr.status >= 200 && xhr.status < 300 && data.media) {
+      if (fill) fill.style.width = '100%';
+      if (status) status.textContent = 'Upload শেষ। এখন কোর্স সেভ করুন।';
+      done(data.media);
+    } else if (status) {
+      status.innerHTML = '<span style="color:#8c1d1d">' + esc(data.error || 'Upload হয়নি, আবার চেষ্টা করুন') + '</span>';
+      if (bar) bar.classList.remove('on');
+    }
+  };
+  xhr.onerror = () => {
+    if (status) status.innerHTML = '<span style="color:#8c1d1d">Internet সমস্যায় upload থেমে গেছে — আবার চেষ্টা করুন।</span>';
+    if (bar) bar.classList.remove('on');
+  };
+  xhr.send(file);
 }
 const ENROLL_STATUS = { pending: 'পেমেন্ট চেক বাকি', approved: 'চালু আছে', rejected: 'বাতিল করা হয়েছে', revoked: 'access বন্ধ' };
 function renderEnrollments() {
   const wrap = $('#enrollList'); if (!wrap) return;
-  wrap.innerHTML = enrollments.map(e => `<div class="row-item"><div class="grow">
+  const seats = courseMeta.offlineSeats || { taken: 0, limit: 0 };
+  const seatLine = courseData && courseData.offline && courseData.offline.enabled
+    ? `<p class="muted">বাসায় ক্লাসের আসন: <b>${seats.taken}/${seats.limit || '—'}</b> (pending + approved)</p>` : '';
+  wrap.innerHTML = seatLine + (enrollments.map(e => `<div class="row-item"><div class="grow">
     <b>${esc(e.name)}</b> <span class="pill ${e.status === 'pending' ? 'new' : e.status === 'approved' ? '' : 'off'}">${esc(ENROLL_STATUS[e.status] || e.status)}</span>
+    <span class="mode-badge ${e.mode === 'offline' ? 'offline' : ''}">${e.mode === 'offline' ? 'বাসায় ক্লাস' : 'রেকর্ডেড ভিডিও'}</span>
     <div class="muted">মোবাইল (login): <b>${esc(e.mobile)}</b> • bKash থেকে: ${esc(e.bkashFrom)} • ${taka(e.amount)} • ${esc(fmtDate(e.createdAt))}</div>
     <div class="enroll-trx">TrxID: <b>${esc(e.trxId)}</b>
       <button type="button" class="btn btn-outline btn-sm" data-copy-trx="${esc(e.trxId)}">Copy</button></div>
@@ -1089,7 +1504,7 @@ function renderEnrollments() {
       <a class="btn btn-outline btn-sm" href="tel:${esc(e.mobile)}">কল করুন</a>
       <a class="btn btn-sm" target="_blank" rel="noopener" href="https://wa.me/880${esc(String(e.mobile).replace(/^0/, ''))}">WhatsApp</a>
     </div>
-  </div></div>`).join('') || '<p class="muted">এখনো কেউ ভর্তি হয়নি।</p>';
+  </div></div>`).join('') || '<p class="muted">এখনো কেউ ভর্তি হয়নি।</p>');
   wrap.querySelectorAll('[data-copy-trx]').forEach(b => b.onclick = async () => {
     try { await navigator.clipboard.writeText(b.dataset.copyTrx); toast('TrxID copy হয়েছে'); }
     catch { toast(b.dataset.copyTrx); }
